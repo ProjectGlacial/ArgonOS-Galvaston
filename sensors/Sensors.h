@@ -22,6 +22,7 @@
 #include <hardware_legacy/power.h>
 #include <map>
 #include <mutex>
+#include "EvdevSensors.h"
 #include "IioSensors.h"
 #include "Sensor.h"
 
@@ -51,11 +52,16 @@ class Sensors : public BnSensors, public ISensorsEventCallback {
           mHasWakeLock(false) {
     }
 
-    // The PC's own sensors, from the kernel's IIO devices (IioSensors.cpp); none on most PCs. Read when
-    // SensorService first asks, not at start: the kernel modules that make the devices load after the HAL.
-    void findIioSensors() {
-        std::call_once(mIioOnce, [this] {
-            for (auto& sensor : makeIioSensors([this] { return mNextHandle++; }, this)) {
+    // The PC's own sensors, from the kernel's IIO devices (IioSensors.cpp) and the motion sensors of its
+    // input devices (EvdevSensors.cpp); none on most PCs. Read when SensorService first asks, not at
+    // start: the kernel modules that make the devices load after the HAL.
+    void findPcSensors() {
+        std::call_once(mPcOnce, [this] {
+            const auto nextHandle = [this] { return mNextHandle++; };
+            for (auto& sensor : makeIioSensors(nextHandle, this)) {
+                mSensors[sensor->getSensorInfo().sensorHandle] = sensor;
+            }
+            for (auto& sensor : makeEvdevSensors(nextHandle, this)) {
                 mSensors[sensor->getSensorInfo().sensorHandle] = sensor;
             }
         });
@@ -208,7 +214,7 @@ class Sensors : public BnSensors, public ISensorsEventCallback {
     std::shared_ptr<::aidl::android::hardware::sensors::ISensorsCallback> mCallback;
     // A map of the available sensors.
     std::map<int32_t, std::shared_ptr<Sensor>> mSensors;
-    std::once_flag mIioOnce;
+    std::once_flag mPcOnce;
     // The next available sensor handle.
     int32_t mNextHandle;
     // Lock to protect writes to the FMQs.

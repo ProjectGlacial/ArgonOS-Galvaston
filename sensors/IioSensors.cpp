@@ -18,6 +18,8 @@
 
 #include "IioSensors.h"
 
+#include "SensorUtil.h"
+
 #include <android-base/file.h>
 #include <android-base/parsedouble.h>
 #include <android-base/properties.h>
@@ -44,8 +46,8 @@ using EventPayload = Sensor::EventPayload;
 using SensorInfo = Sensor::SensorInfo;
 
 constexpr const char* kIioDevices = "/sys/bus/iio/devices";
+constexpr const char* kVendor = "Linux IIO";
 constexpr float kStandardGravity = 9.80665f;
-constexpr int32_t kMaxDelayUs = 1000 * 1000;
 
 std::optional<double> readNumber(const std::string& path) {
     std::string text;
@@ -96,44 +98,10 @@ std::optional<Channel> findChannel(const std::string& dir, const std::string& ty
     return channel;
 }
 
-using Matrix = std::array<float, 9>;
-constexpr Matrix kIdentity = {1, 0, 0, 0, 1, 0, 0, 0, 1};
-
-// Overrides the mount matrix of the accelerometer, gyroscope and magnetometer, which sit on the same board, for PCs whose driver or ACPI tables give none or a
-// wrong one (e.g. "0, 1, 0; 1, 0, 0; 0, 0, 1" swaps x and y).
-constexpr const char* kMountMatrixProperty = "persist.vendor.pc.sensors.accel_mount_matrix";
-
-/** A mount matrix written "x1, y1, z1; x2, y2, z2; x3, y3, z3", if the text is one. */
-std::optional<Matrix> parseMountMatrix(const std::string& text) {
-    Matrix matrix;
-    size_t i = 0;
-    for (const auto& row : ::android::base::Split(::android::base::Trim(text), ";")) {
-        for (const auto& cell : ::android::base::Split(row, ",")) {
-            double value;
-            // ParseDouble also takes "nan" and "inf", which SensorService must not get.
-            if (i >= matrix.size() ||
-                !::android::base::ParseDouble(::android::base::Trim(cell), &value) ||
-                !std::isfinite(value)) {
-                return std::nullopt;
-            }
-            matrix[i++] = static_cast<float>(value);
-        }
-    }
-    if (i != matrix.size()) return std::nullopt;
-    return matrix;
-}
-
 /** The mount matrix the property sets, else the one the driver or ACPI gives, else identity. */
 Matrix readMountMatrix(const std::string& dir, const std::string& type) {
-    std::string text = ::android::base::GetProperty(kMountMatrixProperty, "");
-    if (!text.empty()) {
-        if (auto matrix = parseMountMatrix(text)) {
-            ALOGI("%s: mount matrix from %s: %s", dir.c_str(), kMountMatrixProperty, text.c_str());
-            return *matrix;
-        }
-        ALOGW("ignoring %s: not a 3x3 matrix of finite numbers: %s", kMountMatrixProperty,
-              text.c_str());
-    }
+    if (auto matrix = readMountMatrixProperty(dir)) return *matrix;
+    std::string text;
     for (const std::string& file : {"/in_" + type + "_mount_matrix", std::string("/mount_matrix")}) {
         if (!::android::base::ReadFileToString(dir + file, &text)) continue;
         if (auto matrix = parseMountMatrix(text)) return *matrix;
@@ -141,26 +109,13 @@ Matrix readMountMatrix(const std::string& dir, const std::string& type) {
     return kIdentity;
 }
 
-void fillInfo(SensorInfo& info, int32_t handle, Sensor::SensorType type, const std::string& name) {
-    info.sensorHandle = handle;
-    info.name = name;
-    info.vendor = "Linux IIO";
-    info.version = 1;
-    info.type = type;
-    info.typeAsString = "";
-    info.power = 0.1f;  // mA
-    info.maxDelayUs = kMaxDelayUs;
-    info.fifoReservedEventCount = 0;
-    info.fifoMaxEventCount = 0;
-    info.requiredPermission = "";
-}
-
 class IioAccelerometer : public Sensor {
   public:
     IioAccelerometer(int32_t handle, ISensorsEventCallback* callback, const std::string& iioName,
                      std::array<Channel, 3> axes, Matrix mount, std::string dir = "")
         : Sensor(callback), mAxes(std::move(axes)), mMount(mount), mDir(std::move(dir)) {
-        fillInfo(mSensorInfo, handle, SensorType::ACCELEROMETER, "Accelerometer (" + iioName + ")");
+        fillInfo(mSensorInfo, handle, SensorType::ACCELEROMETER, "Accelerometer (" + iioName + ")",
+                 kVendor);
         mSensorInfo.maxRange = 4 * kStandardGravity;
         mSensorInfo.resolution = static_cast<float>(mAxes[0].scale);
         // HID sensor hubs answer each read with a report of their own: 20 reads a second is plenty
@@ -235,7 +190,7 @@ class IioVector3 : public Sensor {
                const std::string& label, const std::string& iioName, std::array<Channel, 3> axes,
                Matrix mount, float unitFactor, float maxRange)
         : Sensor(callback), mAxes(std::move(axes)), mMount(mount), mUnitFactor(unitFactor) {
-        fillInfo(mSensorInfo, handle, type, label + " (" + iioName + ")");
+        fillInfo(mSensorInfo, handle, type, label + " (" + iioName + ")", kVendor);
         mSensorInfo.maxRange = maxRange;
         mSensorInfo.resolution = static_cast<float>(mAxes[0].scale * unitFactor);
         // Same HID hub as the accelerometer: 20 reads a second.
@@ -280,7 +235,8 @@ class IioRotationVector : public Sensor {
     IioRotationVector(int32_t handle, ISensorsEventCallback* callback, const std::string& iioName,
                       std::string path)
         : Sensor(callback), mPath(std::move(path)) {
-        fillInfo(mSensorInfo, handle, SensorType::ROTATION_VECTOR, "Rotation Vector (" + iioName + ")");
+        fillInfo(mSensorInfo, handle, SensorType::ROTATION_VECTOR, "Rotation Vector (" + iioName + ")",
+                 kVendor);
         mSensorInfo.maxRange = 1.0f;
         mSensorInfo.resolution = 1.0f / (1 << 15);
         mSensorInfo.minDelayUs = 50 * 1000;
@@ -328,7 +284,7 @@ class IioLight : public OnChangeSensor {
     IioLight(int32_t handle, ISensorsEventCallback* callback, const std::string& iioName,
              Channel channel)
         : OnChangeSensor(callback), mChannel(std::move(channel)) {
-        fillInfo(mSensorInfo, handle, SensorType::LIGHT, "Light (" + iioName + ")");
+        fillInfo(mSensorInfo, handle, SensorType::LIGHT, "Light (" + iioName + ")", kVendor);
         mSensorInfo.maxRange = 100000.0f;
         mSensorInfo.resolution = 1.0f;
         mSensorInfo.minDelayUs = 200 * 1000;

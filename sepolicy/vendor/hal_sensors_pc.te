@@ -1,4 +1,5 @@
-# Our sensors HAL (sensors/): reads the IIO devices' channels in sysfs.
+# Our sensors HAL (sensors/): reads the IIO devices' channels in sysfs and the motion sensors of input
+# devices (a handheld's IMU) through their evdev nodes.
 type hal_sensors_pc, domain;
 hal_server_domain(hal_sensors_pc, hal_sensors)
 
@@ -11,3 +12,7 @@ r_dir_file(hal_sensors_pc, sysfs)
 
 # The accelerometer's sampling_frequency (a HID sensor hub streams at its own rate otherwise).
 allow hal_sensors_pc sysfs:file w_file_perms;
+
+# EvdevSensors.cpp: opens /dev/input/event* read-only and asks for each axis (EVIOCGABS), never grabs it.
+allow hal_sensors_pc input_device:dir r_dir_perms;
+allow hal_sensors_pc input_device:chr_file r_file_perms;

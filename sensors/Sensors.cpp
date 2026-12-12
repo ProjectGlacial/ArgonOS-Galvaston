@@ -71,7 +71,7 @@ ScopedAStatus Sensors::flush(int32_t in_sensorHandle) {
 }
 
 ScopedAStatus Sensors::getSensorsList(std::vector<SensorInfo>* _aidl_return) {
-    findIioSensors();
+    findPcSensors();
     for (const auto& sensor : mSensors) {
         _aidl_return->push_back(sensor.second->getSensorInfo());
     }
