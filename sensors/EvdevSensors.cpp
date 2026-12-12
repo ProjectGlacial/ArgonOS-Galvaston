@@ -169,26 +169,18 @@ std::string readTrimmed(const std::filesystem::path& path) {
     return ::android::base::Trim(text);
 }
 
-// The sysfs folder of the hub port a USB device (3-3, 3-1.2) hangs off: usb3/3-0:1.0/usb3-port3,
-// 3-1/3-1:1.0/3-1-port2.
-std::filesystem::path usbPortOf(const std::filesystem::path& usbDevice) {
-    const std::string name = usbDevice.filename().string();
-    const std::string hub = usbDevice.parent_path().filename().string();
-    const size_t dot = name.find_last_of(".-");
-    if (dot == std::string::npos) return {};
-    return usbDevice.parent_path() / (hub + ":1.0") / (hub + "-port" + name.substr(dot + 1));
-}
-
-// A USB device is on the PC's board when the kernel knows its port is not removable: the device says
-// "fixed" (ACPI's _UPC/_PLD, or the hub's descriptor), or its port is "hardwired". Most desktops and
-// laptops without _PLD say "unknown" for every port, a game controller plugged in included, so
-// "unknown" is not enough.
+// A USB device is on the PC's board when the kernel knows its own port is not removable: the device says
+// "fixed" (ACPI's _UPC/_PLD, or the hub's descriptor), or the port it hangs off is "hardwired" (the kernel
+// links the device to its port: <device>/port, for a root-hub device too). Only the nearest USB device
+// counts: behind an internal hub, a controller in an external port is removable whatever the hub is.
+// Most desktops and laptops without _PLD say "unknown" for every port, so "unknown" is not enough.
 bool isFixedUsbDevice(const std::filesystem::path& device) {
     for (auto path = device; path.has_relative_path(); path = path.parent_path()) {
         if (!std::filesystem::exists(path / "busnum")) continue;
         if (readTrimmed(path / "removable") == "fixed") return true;
-        auto port = usbPortOf(path);
-        if (!port.empty() && readTrimmed(port / "connect_type") == "hardwired") return true;
+        std::error_code error;
+        auto port = std::filesystem::canonical(path / "port", error);
+        return !error && readTrimmed(port / "connect_type") == "hardwired";
     }
     return false;
 }
