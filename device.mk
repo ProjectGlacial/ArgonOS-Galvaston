@@ -440,6 +440,7 @@ PRODUCT_PACKAGES += \
     PcViewerDocumentsUIOverlay \
     PcGoogleViewerFrameworkOverlay \
     PcGoogleViewerDocumentsUIOverlay \
+    PcTalkBackFrameworkOverlay \
     PcPreferredApps
 
 PRODUCT_COPY_FILES += \

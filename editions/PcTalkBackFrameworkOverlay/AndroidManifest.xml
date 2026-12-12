@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Not static: /system_ext/overlay/config/config.xml says which edition's overlays are on. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.lineageos.pc.overlay.talkback.framework">
+
+    <overlay android:targetPackage="android" />
+</manifest>

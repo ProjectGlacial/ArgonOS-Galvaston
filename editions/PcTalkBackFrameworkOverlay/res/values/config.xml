@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google's TalkBack is what the accessibility shortcut starts in the Google apps edition, on the desktop and on
+     the login and lock screens. The service is not turned on until the person uses the shortcut or Settings; it is
+     only the target. -->
+<resources>
+    <string name="config_defaultAccessibilityService" translatable="false">com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService</string>
+</resources>
