@@ -1,0 +1,31 @@
+From: Wayne Lin <Wayne.Lin@amd.com>
+Subject: [PATCH] drm/amd/display: Extend DMUB wait for DIG PHY programming commands
+
+Upstream commit e92d0314f31bd2bc3ab99138a8b5a3c4fef4c195
+
+[Why]
+DIG transmitter ENABLE and voltage/pre-emphasis VBIOS commands can
+take longer than the default inbox timeout after amdgpu reload, while
+DMCUB runs extended DPPHY polling before advancing INBOX1 RPTR.
+
+[How]
+Extend the waiting time to 500ms
+
+Reviewed-by: Tom Chung <chiahsuan.chung@amd.com>
+Signed-off-by: Wayne Lin <Wayne.Lin@amd.com>
+Tested-by: Daniel Wheeler <daniel.wheeler@amd.com>
+Signed-off-by: Alex Deucher <alexander.deucher@amd.com>
+
+diff --git a/drivers/gpu/drm/amd/display/dc/dc_dmub_srv.c b/drivers/gpu/drm/amd/display/dc/dc_dmub_srv.c
+index b9fd375a3997e8..01864fe816a31f 100644
+--- a/drivers/gpu/drm/amd/display/dc/dc_dmub_srv.c
++++ b/drivers/gpu/drm/amd/display/dc/dc_dmub_srv.c
+@@ -41,7 +41,7 @@
+ #define DC_LOGGER CTX->logger
+ #define GPINT_RETRY_NUM 20
+ 
+-#define MAX_WAIT_US 100000
++#define MAX_WAIT_US 500000
+ 
+ static void dc_dmub_srv_construct(struct dc_dmub_srv *dc_srv, struct dc *dc,
+ 				  struct dmub_srv *dmub)
