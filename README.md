@@ -719,6 +719,11 @@ display's formats from the ELD control of that PCM: 16-bit LPCM, stereo plus 5.1
 sample rates up to 48 kHz. `StreamPrimary` opens the PCM named by the address. Media goes to the display when it is
 connected (Android's rule for a wired output); the output picker lists it with the display's name.
 
+The converter that feeds a display stays silent until the PCM's `IEC958 Playback Switch` is on (the PCM opens, the
+frames advance, and nothing reaches the display: #283, a Steam Deck's USB-C monitor). `pc-audio.sh` turns that switch
+on for every display PCM of every card, at boot and again whenever a codec's driver changes (`pc-mixer CARD digital` on
+the cards other than card 0, whose full run does it too).
+
 ### Touch screen and pen (iptsd)
 
 On the Surface Pro 4 to 7 and Surface Book 1 to 3 (IPTS) and later models with ITHC, the kernel only

@@ -334,8 +334,20 @@ publish_mic
 follow_usb_mic &
 publish_speaker
 log_codec
+# The converters of a display's sound (HDMI, DisplayPort) send nothing until each PCM's IEC958 switch is on
+# (#283: the PCM opens and plays on a Steam Deck's USB-C monitor, in silence). Cards other than 0 get only
+# those switches: their other controls are not ours to move.
+apply_digital() {
+    for card in /proc/asound/card[0-9]*; do
+        [ "${card#/proc/asound/card}" = 0 ] && continue
+        grep -qiE '^Codec:.*(hdmi|displayport)' "$card"/codec#* 2>/dev/null || continue
+        log "${card##*/} is $(cat "$card/id"): $(/vendor/bin/pc-mixer "${card#/proc/asound/card}" digital 2>&1 | tr '\n' ' ')"
+    done
+}
+
 apply_levels() {
     log "card 0 is $(cat /proc/asound/card0/id): $(/vendor/bin/pc-mixer 0 2>&1 | tr '\n' ' ')"
+    apply_digital
 }
 
 # The driver each HD Audio codec is bound to. A codec file shows up as soon as the codec answers, while its
