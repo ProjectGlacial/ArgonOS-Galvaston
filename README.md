@@ -1151,7 +1151,7 @@ and `PM: active wakeup source: ...`), the line `woken by no device` never gave.
 
 ### Tested devices
 
-What people reported on real PCs up to 2026-12-07, with releases up to 20261205-0826. The newest report of
+What people reported on real PCs up to 2026-12-12, with releases up to 20261211-1911. The newest report of
 each device counts.
 
 ✅ works, confirmed on that device | ⚠️ works in part, see the notes | 🔧 a fix was made, not confirmed on that
@@ -1175,6 +1175,7 @@ device yet (it may only be in the next ISO) | ❌ does not work | n/a the PC has
 | Lenovo IdeaPad (Ryzen 7 5700U) | ✅ | ✅ | 🔧 | ✅ | ✅ | · | · | ❌ | · | · | · | · | · | · | · |
 | Lenovo E73z (4th gen Core i5) | ✅ | ✅ | · | ✅ | ✅ | · | · | ❌ | · | · | · | · | · | · | [#9](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/9) |
 | Lenovo ThinkPad E15 Gen 4 (Intel) | ✅ | ✅ | · | ❌ | · | · | · | · | · | · | · | · | · | · | [#2](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/2) |
+| Lenovo ThinkPad X220 (i5-2410M, HD 3000, Intel AX200 Wi-Fi and Bluetooth), legacy BIOS only | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | n/a | ✅ | · | · | · | n/a | [#299](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/299) |
 | Acer Nitro (Radeon Renoir/Cezanne + NVIDIA GA104) | ✅ | ✅ | 🔧 | · | · | · | · | · | · | · | · | · | · | · | [#25](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/25) |
 | Acer Aspire S5-391 | ✅ | ✅ | · | ✅ | · | · | · | · | · | · | · | · | · | · | [#33](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/33) |
 | Acer Chromebook Spin 11 R751T (Celeron N3350, HD 500) | ✅ | ✅ | 🔧 | · | ✅ | ✅ | ❌ | · | · | 🔧 | · | · | · | · | [#59](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/59), [#86](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/86), [#90](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/90), [#91](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/91), [PcLogin#1](https://github.com/mateusseiboth/android_packages_apps_PcLogin/issues/1), [PcInstaller#1](https://github.com/mateusseiboth/android_packages_apps_PcInstaller/issues/1) |
@@ -1231,6 +1232,10 @@ Notes:
 - **Lenovo E73z**: windows went white when a text field was clicked, and copying files from a phone over USB
   stopped; there were no logs, and the report was closed.
 - **ThinkPad E15 Gen 4**: the report does not say which ISO it was.
+- **Lenovo ThinkPad X220**: a legacy BIOS with no UEFI, tested in live mode on 20261211-1911 (microG). Boot, the
+  HD 3000 (crocus), Wi-Fi and Bluetooth (an AX200 in place of the original card), sound, the touchpad, the TrackPoint,
+  the Fn brightness keys and USB work. A Ventoy stick in normal mode panicked (exit code 0x7f00, as in #181, #187 and
+  #297); the same ISO written with Rufus in DD mode started ([#299](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/299)).
 - **Acer Nitro**: video restarted the screen on 20261128-1319, fixed in 20261128-1800. The Radeon draws.
 - **Acer Aspire S5-391**: Wi-Fi stayed off before 20261130-0804, which fixed it. USB tethering works.
 - **Acer Chromebook Spin 11 R751T**: on 20261201-2051 the speakers (Intel AVS, MAX98357A) play; the built-in
