@@ -28,8 +28,9 @@ namespace aidl::android::hardware::sensors {
  * The motion sensors of the PC's input devices (/dev/input/event*): an accelerometer and a gyroscope
  * for every device that sets INPUT_PROP_ACCELEROMETER and reports them on ABS_X/Y/Z and ABS_RX/RY/RZ
  * with a resolution (a Steam Deck's "Steam Deck Motion Sensors" from hid-steam, whose IMU is not an IIO
- * device). Devices that are removable (a USB or Bluetooth game controller) are left out: a controller
- * that is picked up must not turn the screen. A PC without them gets an empty list.
+ * device). Only devices built into the PC count: on I2C, SPI or the host bus, or on USB behind a port the kernel
+ * knows is fixed (removable "fixed" or connect_type "hardwired") or a known controller (a Steam Deck's).
+ * A USB or Bluetooth game controller is left out: one that is picked up must not turn the screen. A PC without them gets an empty list.
  */
 std::vector<std::shared_ptr<Sensor>> makeEvdevSensors(const std::function<int32_t()>& nextHandle,
                                                       ISensorsEventCallback* callback);

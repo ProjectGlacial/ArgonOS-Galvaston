@@ -28,6 +28,7 @@
 #include <sys/ioctl.h>
 
 #include <array>
+#include <cstdint>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -153,19 +154,62 @@ std::optional<std::array<Axis, 3>> findAxes(int fd, const std::array<int, 3>& co
     return axes;
 }
 
-// A sensor on the PC's own board is not on a removable USB device. A device with no such attribute
-// (not USB) is built in; Bluetooth never is.
+// Controllers known to be part of the PC although their USB port does not say so (the firmware gives no
+// _UPC/_PLD, so the kernel reports "unknown"): a Steam Deck's own controller, which sits on the root hub
+// port 3 of its xHCI (usb 3-3) and is told apart by its vendor and product like a touch screen's IDC.
+struct KnownBuiltIn {
+    uint16_t vendor;
+    uint16_t product;
+};
+constexpr std::array<KnownBuiltIn, 1> kKnownBuiltIn = {{{0x28de, 0x1205}}};
+
+std::string readTrimmed(const std::filesystem::path& path) {
+    std::string text;
+    ::android::base::ReadFileToString(path.string(), &text);
+    return ::android::base::Trim(text);
+}
+
+// The sysfs folder of the hub port a USB device (3-3, 3-1.2) hangs off: usb3/3-0:1.0/usb3-port3,
+// 3-1/3-1:1.0/3-1-port2.
+std::filesystem::path usbPortOf(const std::filesystem::path& usbDevice) {
+    const std::string name = usbDevice.filename().string();
+    const std::string hub = usbDevice.parent_path().filename().string();
+    const size_t dot = name.find_last_of(".-");
+    if (dot == std::string::npos) return {};
+    return usbDevice.parent_path() / (hub + ":1.0") / (hub + "-port" + name.substr(dot + 1));
+}
+
+// A USB device is on the PC's board when the kernel knows its port is not removable: the device says
+// "fixed" (ACPI's _UPC/_PLD, or the hub's descriptor), or its port is "hardwired". Most desktops and
+// laptops without _PLD say "unknown" for every port, a game controller plugged in included, so
+// "unknown" is not enough.
+bool isFixedUsbDevice(const std::filesystem::path& device) {
+    for (auto path = device; path.has_relative_path(); path = path.parent_path()) {
+        if (!std::filesystem::exists(path / "busnum")) continue;
+        if (readTrimmed(path / "removable") == "fixed") return true;
+        auto port = usbPortOf(path);
+        if (!port.empty() && readTrimmed(port / "connect_type") == "hardwired") return true;
+    }
+    return false;
+}
+
 bool isBuiltIn(const std::string& event, const input_id& id) {
-    if (id.bustype == BUS_BLUETOOTH) return false;
+    switch (id.bustype) {
+        case BUS_I2C:
+        case BUS_SPI:
+        case BUS_HOST:
+            return true;
+        case BUS_USB:
+            break;
+        default:  // Bluetooth, uinput and the rest are not the PC's board
+            return false;
+    }
+    for (const auto& known : kKnownBuiltIn) {
+        if (known.vendor == id.vendor && known.product == id.product) return true;
+    }
     std::error_code error;
     auto device = std::filesystem::canonical(std::string(kInputClass) + "/" + event + "/device", error);
-    if (error) return false;
-    for (auto path = device; path.has_relative_path(); path = path.parent_path()) {
-        std::string removable;
-        if (!::android::base::ReadFileToString((path / "removable").string(), &removable)) continue;
-        if (::android::base::Trim(removable) == "removable") return false;
-    }
-    return true;
+    return !error && isFixedUsbDevice(device);
 }
 
 struct Kind {
@@ -199,7 +243,8 @@ void makeSensorsOf(const std::string& path, const std::string& event,
     }
     input_id id;
     if (ioctl(fd.get(), EVIOCGID, &id) < 0 || !isBuiltIn(event, id)) {
-        ALOGI("%s: motion sensors of a removable device left out", path.c_str());
+        ALOGI("%s: motion sensors of a device that is not built in left out (bus %u %04x:%04x)", path.c_str(),
+              id.bustype, id.vendor, id.product);
         return;
     }
     std::string name = readDeviceName(fd.get());

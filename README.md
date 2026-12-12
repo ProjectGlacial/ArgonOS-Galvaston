@@ -807,6 +807,22 @@ and `PM: active wakeup source: ...`), the line `woken by no device` never gave.
   as the accelerometer. The HAL only checks that the channel files exist while it enumerates (reading a HID
   sensor that is powered off can block for 5 s each) and reads values once a sensor is activated (#128).
   A PC without them lists no sensors.
+  The motion sensors of input devices (`EvdevSensors.cpp`) are listed too: every `/dev/input/event*` with
+  `INPUT_PROP_ACCELEROMETER` gets an accelerometer (ABS_X/Y/Z, resolution in counts per g) and a gyroscope
+  (ABS_RX/RY/RZ, counts per degree/s), scaled to m/s² and rad/s from the driver's resolution. This is how a Steam
+  Deck's IMU (hid-steam's `Steam Deck Motion Sensors`, not an IIO device) reaches Auto-rotate and games (#283). The
+  axes are the controller's (x right, y top, z out of the face), the frame Android gives a sensor of the screen
+  on that face, so they go in as they are; the display's install orientation (the Deck's portrait panel
+  is shown with ROTATION_90) is applied by the display, and Android's sensor frame is that of the rotated screen.
+  Only a device built into the PC counts (I2C, SPI or host bus, or USB behind a port the kernel reports as
+  `removable` = `fixed` or `connect_type` = `hardwired`, or a controller in the HAL's short table: the Steam Deck's
+  28de:1205, whose port the firmware does not describe). A game controller on USB (ports say `unknown` on most
+  PCs) or Bluetooth is left out, so one that is picked up does not turn the screen. An IIO accelerometer, when
+  the PC has one, stays the default: IIO sensors are listed first. The HAL logs the first samples of each sensor (`sensors-pc`): lying flat, face up, the
+  accelerometer reads z of about +9.8. hid-steam only reports the IMU with its lizard mode off: on
+  the Deck it works while the controller is in gamepad mode (hold the Options button). hid-steam's default
+  lizard mode stays, because it is what makes the trackpads move the pointer and the controller work as a
+  mouse and keyboard on the desktop.
   When the driver or ACPI gives no mount matrix, or a wrong one, `persist.vendor.pc.sensors.accel_mount_matrix`
   sets it in the sysfs file's format (`x1, y1, z1; x2, y2, z2; x3, y3, z3`, finite numbers), e.g.
   `setprop persist.vendor.pc.sensors.accel_mount_matrix "0, 1, 0; 1, 0, 0; 0, 0, 1"` swaps x and y; the HAL
