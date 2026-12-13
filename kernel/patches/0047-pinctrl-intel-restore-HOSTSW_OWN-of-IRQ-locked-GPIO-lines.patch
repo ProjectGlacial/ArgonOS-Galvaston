@@ -1,0 +1,40 @@
+From: LineageOS for PCs (issue #301)
+Subject: [PATCH] pinctrl: intel: restore HOSTSW_OWN of IRQ-locked GPIO lines on resume
+
+On the ASUS E402NA (Apollo Lake) the ELAN1200 04F3:3045 touchpad is dead after
+a resume from S3. Its interrupt is an ACPI GpioInt on GPIO_18 of INT3452:00
+(pinctrl-broxton). The BIOS hands the pad back to ACPI during S3, so HOSTSW_OWN
+reads 0 ("[ACPI]" in debugfs) and the host controller no longer updates GPI_IS,
+so the interrupt never reaches the kernel. Unbinding and binding the I2C device
+makes it work again.
+
+Commit a0a5f7661e1c ("pinctrl: intel: Retain HOSTSW_OWN for requested gpio pin")
+saves HOSTSW_OWN, but intel_restore_hostown() writes it back only for lines found
+by for_each_requested_gpio_in_range(), which needs GPIOD_FLAG_REQUESTED. A line
+taken by a driver through the IRQ path only has GPIOD_FLAG_USED_AS_IRQ, so it is
+skipped. intel_pinctrl_should_save() already counts such lines through
+gpiochip_line_is_irq(); use the same test when restoring HOSTSW_OWN.
+
+Reported-by: ryslavy (GitHub, mateusseiboth/android_device_pc_x86_64#301)
+Root cause analysis by ryslavy.
+
+---
+diff --git a/drivers/pinctrl/intel/pinctrl-intel.c b/drivers/pinctrl/intel/pinctrl-intel.c
+--- a/drivers/pinctrl/intel/pinctrl-intel.c
++++ b/drivers/pinctrl/intel/pinctrl-intel.c
+@@ -1877,6 +1877,15 @@
+ 	for_each_requested_gpio_in_range(&pctrl->chip, i, padgrp->gpio_base, padgrp->size, dummy)
+ 		requested |= BIT(i);
+ 
++	/*
++	 * Lines locked as IRQ (ACPI GpioInt) are not "requested", but intel_pinctrl_should_save()
++	 * treats them as in use, so their ownership has to come back as well.
++	 */
++	for (i = 0; i < padgrp->size; i++) {
++		if (gpiochip_line_is_irq(&pctrl->chip, padgrp->gpio_base + i))
++			requested |= BIT(i);
++	}
++
+ 	if (!intel_gpio_update_reg(base + gpp * 4, requested, saved))
+ 		return;
+ 
