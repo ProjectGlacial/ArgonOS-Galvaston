@@ -152,6 +152,31 @@ Host tools: AOSP's prebuilts plus `grub2-mkimage` (Fedora's grub2 2.12 with `--s
 On a 32 GB machine Soong's analysis needs help: a large zstd zram, `GOGC=50 GOMEMLIMIT=20GiB`, and the
 `PRODUCT_SOURCE_ROOT_DIRS` exclusions in `device.mk` (other platforms' trees).
 
+### Building everything in one command
+
+The maintainers run the whole chain with one script, `build-all.sh`. It lives in a private build kit (it also
+checks files that are not public: Google's binaries and the signing keys), so it is not in this repository. What it
+does is these public steps, in this order, from the top of the tree:
+
+```sh
+repo sync -c --no-tags                                            # then, if you have a kernel/pc clone of your own: mv kernel/pc kernel/pc.old first
+device/pc/pc_x86_64/patches/apply.sh                              # patches for projects we do not fork
+device/pc/pc_x86_64/kernel/stage_firmware.sh                      # firmware for vendor/pc/firmware
+device/pc/pc_x86_64/kernel/build_kernel.sh                        # kernel, signed modules, wl, facetimehd, vd55g0
+device/pc/pc_x86_64/browser/fetch_chromium.sh                     # default browser (needs your PC_CHROMIUM_CERT)
+device/pc/pc_x86_64/a11y/fetch_a11y.sh                            # BackTalk and eSpeak NG
+device/pc/pc_x86_64/secureboot/fetch_shim.sh                      # shim and MokManager
+packages/apps/PcWayland/x11/build_bundle.sh                       # out/pc-x11, built in a Fedora container (podman); run before m
+source build/envsetup.sh && lunch lineage_pc_x86_64-cp2a-userdebug && m systemimage
+python3 device/pc/pc_x86_64/iso/build_iso.py --system out/target/product/pc_x86_64/system.img out/lineage-pc.iso
+python3 device/pc/pc_x86_64/iso/make_update.py update out/lineage-pc-update.tar --system out/target/product/pc_x86_64/system.img \
+    --flavor microg --bootloader --version "$(date +%Y%m%d-%H%M)"   # the OTA, signed with your Secure Boot key
+```
+
+Run `build_bundle.sh` before the system build: `device.mk` reads `out/pc-x11` while Soong analyses the tree, and a
+missing bundle does not fail the build, the image just comes out without X11 apps. The same holds for the kernel
+modules, the firmware, Chromium and the a11y apps. Check each one inside the image before you use it.
+
 ### Building the kernel
 
 - **Source:** `kernel/pc` is plain linux-stable at the tag our kernel uses, with no commits of ours. `local_manifest.xml`
