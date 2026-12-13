@@ -2202,6 +2202,9 @@ overlay and the SELinux mask).
 
 Alt+F4 closes the focused window or app, like the close button in the window header (the same gesture as
 Meta+Ctrl+W, bound in `InputGestureManager`). It works on freeform, fullscreen and split apps; the launcher is never
-closed. A Linux app (PcWayland) gets a close request, not a kill: removing its task destroys the `WindowActivity`,
-which sends `xdg_toplevel.close` (X11 apps through xwayland-satellite get WM_DELETE_WINDOW), so the app can ask to
-save, and a window it keeps open comes back. The shortcut is listed in the shortcuts helper (Meta+/).
+closed. A Linux app (PcWayland) gets a close request first, from any close (header button, Alt+F4, taskbar,
+Overview): `AppCloseRequest` (frameworks/base) sends it instead of removing the task, PcWayland sends
+`xdg_toplevel.close` (WM_DELETE_WINDOW for X11 through xwayland-satellite) and the window stays up until the app closes
+it, so a save prompt does not make it vanish. An app silent for 8 s gets a "not responding" dialog with Close app and
+Wait. Only system apps that declare `org.lineageos.window.PROPERTY_HANDLES_CLOSE_REQUEST` are handled this way; other
+apps are removed as before. The shortcut is listed in the shortcuts helper (Meta+/).
