@@ -2206,5 +2206,5 @@ closed. A Linux app (PcWayland) gets a close request first, from any close (head
 Overview): `AppCloseRequest` (frameworks/base) sends it instead of removing the task, PcWayland sends
 `xdg_toplevel.close` (WM_DELETE_WINDOW for X11 through xwayland-satellite) and the window stays up until the app closes
 it, so a save prompt does not make it vanish. An app silent for 8 s gets a "not responding" dialog with Close app and
-Wait. Only system apps that declare `org.lineageos.window.PROPERTY_HANDLES_CLOSE_REQUEST` are handled this way; other
+Wait (Close app ends the app through pc-containerd's `kill`, or `pc-x11-kill` for an X11 app). Only system apps that declare `org.lineageos.window.PROPERTY_HANDLES_CLOSE_REQUEST` are handled this way; other
 apps are removed as before. The shortcut is listed in the shortcuts helper (Meta+/).
