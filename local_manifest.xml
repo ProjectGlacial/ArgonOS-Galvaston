@@ -3,6 +3,11 @@
 <manifest>
   <remote name="pc" fetch="https://github.com/mateusseiboth" />
   <remote name="microg" fetch="https://github.com/lineageos4microg" />
+  <remote name="kernelorg" fetch="https://git.kernel.org/pub/scm/linux/kernel/git/stable" />
+
+  <!-- The kernel: plain linux-stable at our version. Our changes are kernel/patches, applied by
+       kernel/build_kernel.sh. Move the tag together with every kernel version bump. -->
+  <project path="kernel/pc" name="linux" remote="kernelorg" revision="refs/tags/v7.2.15" clone-depth="1" />
 
   <!-- drm_hwcomposer that opens every DRM card that exists (UEFI: simpledrm was card0, the GPU is card1). -->
   <remove-project name="platform/external/drm_hwcomposer" />

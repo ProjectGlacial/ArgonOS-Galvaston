@@ -152,6 +152,22 @@ Host tools: AOSP's prebuilts plus `grub2-mkimage` (Fedora's grub2 2.12 with `--s
 On a 32 GB machine Soong's analysis needs help: a large zstd zram, `GOGC=50 GOMEMLIMIT=20GiB`, and the
 `PRODUCT_SOURCE_ROOT_DIRS` exclusions in `device.mk` (other platforms' trees).
 
+### Building the kernel
+
+- **Source:** `kernel/pc` is plain linux-stable at the tag our kernel uses, with no commits of ours. `local_manifest.xml`
+  pulls it (`kernelorg` remote, project `linux`, `refs/tags/v7.2.15`, `clone-depth="1"`), so `repo sync kernel/pc`
+  gives the same tree the release builds use.
+- **Our changes:** `kernel/patches/*.patch`, the linux-surface sets from `external/linux-surface/patches/7.2` and
+  `kernel/patches-on-surface/*.patch`. `build_kernel.sh` applies them to `kernel/pc` at build time and puts the touched
+  files back to upstream first, so the source stays at the tag and a rebuild starts clean.
+- **Config:** `kernel/fedora-7.2.config`, AOSP's `android-base.config`, `kernel/pc.config` and `kernel/config.d/*.config`,
+  merged in that order.
+- **Key:** modules are signed with your Secure Boot key. Make it once with `secureboot/make_keys.sh`, which writes to
+  `$PC_SECUREBOOT_KEYS` (default `../keys`). The build stops without it.
+- **Command:** `device/pc/pc_x86_64/kernel/build_kernel.sh` from the top of the tree (`config` only writes the
+  `.config`). Outputs go to `out/kernel-pc`: `arch/x86/boot/bzImage` and `modules-install/lib/modules/<release>`,
+  including Broadcom's wl, the FaceTime HD driver and the Surface IR camera driver.
+
 ### Trying a kernel without building Android
 
 The kernel builds without the Android tree, on any Linux machine (an ARM one too, cross-compiling); then
