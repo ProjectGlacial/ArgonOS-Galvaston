@@ -425,17 +425,24 @@ def persist_template(work):
 
 
 def build_initrd(out, work):
-    """initrd.img: a gzip'd newc cpio with the static pc-init as /init, the update screen's images in
-    /update (initrd/update_screen.py) and the persistent data's template."""
+    """initrd.img: a gzip'd newc cpio with the static pc-init as /pc-init and a one-line /init script that runs
+    it, the update screen's images in /update (initrd/update_screen.py) and the persistent data's template.
+
+    /init is a script on purpose: Ventoy 1.1.19 takes any kernel whose version text holds "android.google" (the
+    compiler's URL) for Android-x86 and runs `sed -i` on /init to add a line after its first one. That line goes
+    after the shebang and does no harm to a script; in a binary it shifted the ELF and the boot died with
+    "/init: not found"."""
     root = work / 'initrd'
     root.mkdir()
     (root / PERSIST_TEMPLATE).parent.mkdir()
     (root / PERSIST_TEMPLATE).write_bytes(persist_template(work))
-    subprocess.run(['cc', '-static', '-O2', '-Wall', '-Wextra', '-Werror', '-o', str(root / 'init'),
+    subprocess.run(['cc', '-static', '-O2', '-Wall', '-Wextra', '-Werror', '-o', str(root / 'pc-init'),
                     str(HERE.parent / 'initrd/pc_init.c')], check=True)
+    (root / 'init').write_text('#!/pc-init\n')
+    (root / 'init').chmod(0o755)
     sys.path.insert(0, str(HERE.parent / 'initrd'))
     from update_screen import write_assets  # noqa: E402 (PIL is only needed here)
-    names = ['init', 'update'] + write_assets(root / 'update') + [str(Path(PERSIST_TEMPLATE).parent), PERSIST_TEMPLATE]
+    names = ['init', 'pc-init', 'update'] + write_assets(root / 'update') + [str(Path(PERSIST_TEMPLATE).parent), PERSIST_TEMPLATE]
     cpio = subprocess.run(['cpio', '-o', '-H', 'newc', '--quiet'], cwd=root, input=''.join(
         f'{name}\n' for name in names).encode(), capture_output=True, check=True).stdout
     out.write_bytes(gzip.compress(cpio))

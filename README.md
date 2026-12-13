@@ -2040,6 +2040,11 @@ The ISO also boots as a file on a multiboot stick. In Ventoy's normal mode pc-in
 boots the folder inside. Loaders that boot ISOs through `boot/grub/loopback.cfg` (Ventoy's GRUB2 mode,
 Super GRUB2 and the like) pass `iso-scan/filename=${iso_path}` instead, naming the file directly.
 
+Ventoy 1.1.19 takes a kernel whose version text holds `android.google` (our clang's URL) for Android-x86 and runs
+`sed -i` on `/init` to add a line after its first one. That broke a binary `/init` (`/init: not found`, `sh` exits
+127, in normal and GRUB2 mode). The initrd's `/init` is now a one-line script (`#!/pc-init`) and the static binary
+is `/pc-init`, so the added line does no harm. Releases before 20261213 do not boot from Ventoy 1.1.19.
+
 ## Screenshots
 
 Taken in QEMU/KVM at 1920x1080: the boot log, panic and first boot from the live ISO; the desktop, app list and login
