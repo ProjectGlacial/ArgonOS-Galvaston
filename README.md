@@ -2050,6 +2050,14 @@ keys), a larger image. They gain a full Chromium engine with extensions, WebRTC 
 DRM video goes through the system's MediaDrm, so it works only on builds that have Widevine (the
 local-only `vendor/gbos-local`); H.264/AAC go through the system's MediaCodec.
 
+**Web apps (PWA).** Chromium installs a PWA ("Install app" in the menu) through Android's own web app
+installer, the `com.android.webapp` module (`WebAppService`), because the Google server that makes WebAPKs
+is only open to Chrome. The installer makes a small app for the site: its own icon and name in the launcher
+and the taskbar, and its own window and task. It stays off until `enable_webapp_minter` is 1, so the settings
+database sets it to 1 on first boot and on update (`SettingsProvider`, version 238). Developer options >
+"Enable Web App Installer Service" turns it off again, and a value the user chose is kept. With it off, Chromium
+cannot install the PWA and only offers a shortcut that opens the site in a browser tab.
+
 ## Screen reader and speech engine
 
 The microG edition ships **BackTalk** (`fyi.quin.backtalk`, a TalkBack fork, Apache License 2.0,
