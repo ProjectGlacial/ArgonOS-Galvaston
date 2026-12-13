@@ -159,13 +159,26 @@ restore_power_save() {
 
 # On a card with a DSP (SOF) the built-in microphones are their own capture PCM, named DMIC, and not the
 # headset's on device 0 that the audio HAL opens by default; Intel AVS makes them a card of their own,
-# named DMIC (#59). Hand the HAL that PCM (vendor.audio.mic.alsa, read each time a stream opens).
+# named DMIC (#59). An AMD laptop (Ryzen with the ACP: acp, acp6x, acp63) does the same with a platform card
+# of its own that has no playback, and a capture PCM named "DMIC capture dmic-hifi-0" (#303, #292), beside the
+# HD Audio card of the speakers. Hand the HAL that PCM (vendor.audio.mic.alsa, read each time a stream opens).
 find_mic() {
     grep -lE '^id: DMIC( \(\*\))?$' /proc/asound/card0/pcm*c/info 2>/dev/null | head -n 1 | grep . && return
     for card in /proc/asound/card[0-9]*; do
         [ "$(cat "$card/id")" = DMIC ] || continue
         ls -d "$card"/pcm*c 2>/dev/null | head -n 1 | sed 's|$|/info|'
         return
+    done
+    find_dmic_pcm
+}
+
+# The capture PCM of any card that is not USB and is named for a digital microphone (DMIC or PDM, whatever
+# the card's own id is). The exact names above come first: a SOF card has several DMIC PCMs, and only
+# one of them is the 48 kHz one.
+find_dmic_pcm() {
+    for card in /proc/asound/card[0-9]*; do
+        [ -f "$card/usbid" ] && continue
+        grep -liE '^id: .*(dmic|pdm)' "$card"/pcm*c/info 2>/dev/null | head -n 1 | grep . && return
     done
 }
 

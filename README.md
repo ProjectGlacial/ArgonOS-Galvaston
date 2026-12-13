@@ -689,6 +689,13 @@ thread (S16/S24/S32/float, extra microphones dropped, mono as the mean of the fi
 the 48 kHz `DMIC (*)` is the one `pc-audio.sh` publishes (the 16 kHz one does not match the lookup). No kernel option is
 needed: the Jasper Lake machine driver does not use the DMIC count of the NHLT table to pick its topology.
 
+AMD laptops (Ryzen with the ACP, such as the Lenovo IdeaPad 5 14ALC05 #303 and the ASUS Vivobook Go 15 #292) have the
+speakers on the HD Audio card and the built-in digital microphone on a card of its own (`acp`, `acp6x`, `acp63`) with a
+capture PCM only, named `DMIC capture dmic-hifi-0`. The audio HAL opened card 0's analog capture (the jack's), which
+records nothing. `pc-audio.sh` now also takes, after the exact `DMIC` names above, the capture PCM of any non-USB card whose
+id has `dmic` or `pdm` in it, and publishes it as `vendor.audio.mic.alsa` (`CARD_2_DEV_0`); playback stays on card 0.
+No kernel option and no card reordering is needed.
+
 A desktop has no internal microphone, and a USB webcam's is the only one (#141). The Sonix onn. 4K Webcam (3938:1390)
 registered no capture PCM, so `0019` gives it a quirk (mixer errors ignored, and the new `SKIP_VALIDATION` flag, which
 accepts its descriptors as the `skip_validation` module parameter would, for this device only), and
