@@ -1673,14 +1673,14 @@ Two more options sit next to it in Settings > System:
   `OverlayShade` are off). Meant for small screens, where the combined column does not fit. SystemUI restarts on a
   change, like it does for the layout. Settings > System > Taskbar.
 - **Media player on the bar** (`pc_media_chip`, 1 when unset): off hides the media chip and its popup.
-- **Auto hide the bars** (`pc_bar_autohide`, 0 when unset, two bars and Single bar): the taskbar, and the top bar
+- **Auto hide the bars** (`pc_bar_autohide`, 0 when unset, two bars, Single bar and their docks): the taskbar, and the top bar
   of the two bars layout, hide, and apps (maximized and fullscreen windows too) use the whole screen. Each bar
   provides no inset (the taskbar reports 0 to `TaskbarInsetsController`, the top bar provides no status bar inset)
   and `DisplayLayout` leaves them out of the desktop's maximize bounds. While hidden, the bar's window is a
   4 dp strip at the screen's edge: the pointer reaching it, or a touch on it, shows the bar over the apps,
   without pushing them. It hides 0.6 s after the pointer leaves, or 4 s after a touch, and stays while a popup,
   a drag or the app list is open. In the Single bar, SystemUI's status window follows the taskbar through
-  `Settings.System` `pc_bar_revealed`. Same screen as the layout (Settings > System > Taskbar).
+  `Settings.System` `pc_bar_revealed`. Same screen as the layout (Settings > System > Taskbar). With the dock the bar hides when the pointer is on the empty sides of its row, not only when it leaves the window (`PcBar.isOverBar`).
 - **Transparency and blur** (`pc_ui_blur`, 1 when unset, #248): the taskbar, the top bar, the shade panels and the
   app library are frosted, a translucent tone of the wallpaper palette (secondary, `system_accent2_50` at 80% in
   light, `system_accent2_900` at 76% in dark) with only the screen behind each of them blurred (30 dp): a blur
