@@ -1107,10 +1107,12 @@ and `PM: active wakeup source: ...`), the line `woken by no device` never gave.
     draws everything and `drm_hwcomposer` shows that display through a copy of each frame. Its client target is
     allocated linear (minigbm, only while connected screens hang on two GPUs), the display's GPU copies it into a
     scanout buffer of its own (EGL on its render node, `libEGL_mesa.so`; the CPU if EGL fails) on a separate thread,
-    and the plane flips to the copy. The copy runs about one frame behind and never holds the panel's vsync back; the
-    monitor keeps its own refresh rate. Laptops with one GPU, and PCs with no panel, are unchanged.
+    and the plane flips to the copy. The copy runs about one frame behind; a frame is presented only after the copy
+    before it has finished reading the client target (at most 100 ms), so the renderer is never handed back a buffer
+    still being read, and a client target already imported on the display's GPU is kept (eight at most) instead of
+    imported again for every frame (the lag and flicker on a 240 Hz monitor). The monitor keeps its own refresh rate. Laptops with one GPU, and PCs with no panel, are unchanged.
     `logcat -s drmhwc` shows `Display N is on another GPU than the renderer`, `Client target copy path ...: EGL` and,
-    every two seconds, the copy rate and time.
+    every two seconds, the copy rate and time (about 3.4 ms when idle at 1080p; a mean far above that while the screen moves is what to report).
   - If the Radeon stays on as the display GPU, idle heat comes from its clocks: amdgpu's SI power management
     (`cat /sys/class/drm/card*/device/pp_dpm_sclk pp_dpm_mclk power_dpm_force_performance_level`) most likely keeps the memory
     clock high on a panel as large as 2880x1800 (switching it needs enough blanking time; not measured here, the
