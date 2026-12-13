@@ -1612,13 +1612,15 @@ With two or more keyboard languages on, the status bar shows the one in use (EN,
 chips; Ctrl+Space and Ctrl+Shift+Space change it, and so does a click, which lists the languages with the current one
 marked. In the Single bar it sits on the taskbar and the list opens above it.
 
-A window whose app hides the system bars while in use (a video's fullscreen button) fills the screen over the bars.
-A game opens as a normal resizable window with its header: an app of the game category, or one that hides its bars
-within 10 s of its activity showing (at launch or after a relaunch), keeps its window, unless an earlier request of
-that window already filled the screen (`DesktopImmersiveRequestRule`,
-[#240](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/240)). Full screen stays one step away:
-the Immersive option of the header's layout menu, or F11 (the fullscreen key too), which also brings the window
-back. A window capturing the keyboard keeps F11. In full screen the mouse resting at the top edge for half a
+A window whose app hides the system bars (a video's fullscreen button, a game, a remote desktop) fills the screen over
+the bars, taskbar included (`DesktopImmersiveRequestRule`,
+[#240](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/240), now without the game exception).
+Full screen from the Immersive option of the header's layout menu, or F11 (the fullscreen key too), keeps every window
+in its desk, also one whose app keeps its bars (a browser): the window fills the screen, the status bar and the
+taskbar are hidden while it is on screen (`DesktopImmersiveBars`), and the taskbar lists the app as running when it
+comes back at the bottom edge. It used to leave the desk for plain fullscreen, which dropped the header and the app from the taskbar
+([#315](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/315)). The same option or F11 brings the
+window back. A window capturing the keyboard keeps F11. In full screen the mouse resting at the top edge for half a
 second reveals the bars and the window header (maximize button to leave, close), also with the Single bar, whose
 status bar is at the bottom. The layout menu no longer shows the row of windowing mode icons under Immersive,
 Maximize and Resize (`config_layoutMenuShowsWindowingPill`): they read as the icons of those options.
