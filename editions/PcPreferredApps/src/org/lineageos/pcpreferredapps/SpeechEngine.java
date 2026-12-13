@@ -6,7 +6,13 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
 import android.text.TextUtils;
+
+import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Makes the speech engine of the microG edition (eSpeak NG) speak from the first start, with nobody looking at
@@ -14,6 +20,10 @@ import android.text.TextUtils;
  * APK when its install screen (DownloadVoiceData) runs; until then it stays mute, and when its service asks for
  * that screen from the background Android refuses. This starts the screen once per person and per version of the
  * app (it unpacks by itself and closes), and sets the engine as the default voice when none was chosen.
+ * The person counts as done only when the engine itself says it has a voice for them (the answer BackTalk
+ * gets), never because the screen was asked for: the system user (user 0, the login screen) starts before
+ * anyone is looking at it, Android can drop the request without an error, and a person marked done that way
+ * heard nothing at the login screen forever. Not done means the next start tries again.
  * Nothing happens where eSpeak NG is not installed (the Google apps edition hides it).
  */
 final class SpeechEngine {
@@ -22,6 +32,9 @@ final class SpeechEngine {
     private static final String PREFS = "speech_engine";
     private static final String KEY_DATA_STAMP = "voice_data_stamp";
     private static final String KEY_SYNTH_SET = "default_synth_set";
+    private static final int BIND_SECONDS = 10;
+    private static final int UNPACK_SECONDS = 40;
+    private static final long POLL_MILLIS = 2000;
 
     private SpeechEngine() {}
 
@@ -58,15 +71,66 @@ final class SpeechEngine {
         if (prefs.getLong(KEY_DATA_STAMP, -1) == installedAt) {
             return;
         }
+        final Context app = context.getApplicationContext();
+        if (!hasVoice(app) && !(openInstallScreen(context) && isVoiceReadySoon(app))) {
+            // Tried again at the next start of this person.
+            return;
+        }
+        prefs.edit().putLong(KEY_DATA_STAMP, installedAt).commit();
+    }
+
+    private static boolean openInstallScreen(Context context) {
         final Intent screen = new Intent()
                 .setComponent(new ComponentName(PACKAGE, INSTALL_SCREEN))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             context.startActivity(screen);
+            return true;
         } catch (RuntimeException e) {
-            // Tried again at the next start.
-            return;
+            return false;
         }
-        prefs.edit().putLong(KEY_DATA_STAMP, installedAt).commit();
+    }
+
+    private static boolean isVoiceReadySoon(Context app) {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(UNPACK_SECONDS);
+        while (System.nanoTime() < deadline) {
+            if (!sleep(POLL_MILLIS)) {
+                return false;
+            }
+            if (hasVoice(app)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /** Asks the engine, as any screen reader would, whether it can speak: without its voice data it cannot. */
+    private static boolean hasVoice(Context app) {
+        final AtomicInteger status = new AtomicInteger(TextToSpeech.ERROR);
+        final CountDownLatch bound = new CountDownLatch(1);
+        final TextToSpeech engine = new TextToSpeech(app, result -> {
+            status.set(result);
+            bound.countDown();
+        }, PACKAGE);
+        try {
+            return bound.await(BIND_SECONDS, TimeUnit.SECONDS)
+                    && status.get() == TextToSpeech.SUCCESS
+                    && engine.isLanguageAvailable(Locale.ENGLISH) >= TextToSpeech.LANG_AVAILABLE;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } finally {
+            engine.shutdown();
+        }
     }
 }

@@ -2074,7 +2074,10 @@ Both are in `/product/app` (`PcBackTalk`, `PcEspeak`) and keep their upstream si
     device protected storage only when its install screen (`DownloadVoiceData`) runs. Its service asks for that screen
     from the background and Android refuses, so nobody ever saw it. At each person's first start (and after each
     update of the app) `PcPreferredApps` opens that screen once; it unpacks in a second or two and closes by itself,
-    with no touch. Works on the live stick too. Clearing eSpeak NG's data in Settings removes the voice data until the
+    with no touch. Works on the live stick too. The login screen is the same app's first start for the system user
+    (user 0), which boots before anyone looks at it (on the first boot the screen of the first user is in front), so
+    a person only counts as done when the engine itself reports a voice for them (`TextToSpeech.isLanguageAvailable`,
+    what BackTalk asks); otherwise the next start tries again, and the login screen speaks from then on. Clearing eSpeak NG's data in Settings removes the voice data until the
     next update of the app: open eSpeak NG once to unpack it again.
 - The Google apps edition hides both (`GAPPS_HIDDEN` in `addons/make_addon.py`), leaves the overlay off
   (`editions/overlay-config-google.xml`) and keeps TalkBack and Google's voice from the Googlebook image (#156).
