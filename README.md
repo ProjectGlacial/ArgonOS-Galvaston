@@ -2197,3 +2197,11 @@ overlay and the SELinux mask).
   desktop Chrome; a phone profile hides the PC features.
 - `pc-mobile-mode-selinux-enforce` is the one-byte file the zygote mounts over `/sys/fs/selinux/enforce` for a marked
   app.
+
+## Alt+F4
+
+Alt+F4 closes the focused window or app, like the close button in the window header (the same gesture as
+Meta+Ctrl+W, bound in `InputGestureManager`). It works on freeform, fullscreen and split apps; the launcher is never
+closed. A Linux app (PcWayland) gets a close request, not a kill: removing its task destroys the `WindowActivity`,
+which sends `xdg_toplevel.close` (X11 apps through xwayland-satellite get WM_DELETE_WINDOW), so the app can ask to
+save, and a window it keeps open comes back. The shortcut is listed in the shortcuts helper (Meta+/).
