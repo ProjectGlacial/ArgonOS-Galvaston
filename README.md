@@ -1108,8 +1108,8 @@ and `PM: active wakeup source: ...`), the line `woken by no device` never gave.
     allocated linear (minigbm, only while connected screens hang on two GPUs), the display's GPU copies it into a
     scanout buffer of its own (EGL on its render node, `libEGL_mesa.so`; the CPU if EGL fails) on a separate thread,
     and the plane flips to the copy. The copy runs about one frame behind; a frame is presented only after the copy
-    before it has finished reading the client target (at most 100 ms), so the renderer is never handed back a buffer
-    still being read, and a client target already imported on the display's GPU is kept (eight at most) instead of
+    before it has finished reading the client target (at most one frame of the monitor's mode, 4 to 17 ms, so the panel is not held back), so the renderer is never handed back a buffer
+    still being read, and a client target already imported on the display's GPU is kept (five at most, released on a mode or size change) instead of
     imported again for every frame (the lag and flicker on a 240 Hz monitor). The monitor keeps its own refresh rate. Laptops with one GPU, and PCs with no panel, are unchanged.
     `logcat -s drmhwc` shows `Display N is on another GPU than the renderer`, `Client target copy path ...: EGL` and,
     every two seconds, the copy rate and time (about 3.4 ms when idle at 1080p; a mean far above that while the screen moves is what to report).
