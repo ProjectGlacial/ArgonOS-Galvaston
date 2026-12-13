@@ -30,9 +30,7 @@ final class SpeechEngine {
     static final String PACKAGE = "com.reecedunn.espeak";
     private static final String INSTALL_SCREEN = "com.reecedunn.espeak.DownloadVoiceData";
     private static final String PREFS = "speech_engine";
-    // A new key: the old "voice_data_stamp" was written as soon as the install screen opened, even when no voice
-    // got unpacked (user 0 behind the login screen), and it would keep blocking the retry after an update.
-    private static final String KEY_DATA_STAMP = "voice_ready_stamp";
+    private static final String KEY_DATA_STAMP = "voice_data_stamp";
     private static final String KEY_SYNTH_SET = "default_synth_set";
     private static final int BIND_SECONDS = 10;
     private static final int UNPACK_SECONDS = 40;
