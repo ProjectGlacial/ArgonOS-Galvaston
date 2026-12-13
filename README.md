@@ -1183,7 +1183,11 @@ and `PM: active wakeup source: ...`), the line `woken by no device` never gave.
   screen off: when `drm_hwcomposer` starts with a monitor connected it does not attach the built-in panel (it turns
   it off), so the monitor is the primary display, with its own size and touch screen. It applies at the next restart,
   with the monitor connected. With no monitor at that start, or when the last one is unplugged, the built-in panel is
-  used, so the PC is never left without a screen (#283).
+  used, so the PC is never left without a screen (#283). The service waits up to 3 s at start for a monitor that
+  shows up late (USB-C, docks) before it gives the primary slot to the panel. It sets `vendor.pc.display.primary_is_monitor`
+  (1 when the primary display is a monitor, 0 when it is the PC's own panel): the display type is internal for the
+  primary either way, so Settings lists the default display under External displays, and the window manager lets
+  it rotate with the accelerometer, only when that property says it is a monitor (a Steam Deck's panel is not listed).
 - **Wake-ups**: `rootdir/pc-wakeup.sh` stops touchpads, touch screens, IIO sensors and the sensor hub behind them
   (light and proximity sensors woke a PC from S3 by themselves), USB devices that are not keyboards and wired network
   cards from waking a sleeping PC; a closed laptop wakes only from the power button or lid.

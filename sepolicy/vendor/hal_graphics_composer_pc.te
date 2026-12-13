@@ -1,2 +1,4 @@
 # Settings > Display > Use only the external display: drm_hwcomposer reads the switch when it starts.
 get_prop(hal_graphics_composer_default, pc_display_settings_prop)
+# The display HAL says whether the primary display is a monitor or the PC's own panel.
+set_prop(hal_graphics_composer_default, vendor_pc_display_prop)
