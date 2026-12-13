@@ -696,6 +696,15 @@ records nothing. `pc-audio.sh` now also takes, after the exact `DMIC` names abov
 id has `dmic` or `pdm` in it, and publishes it as `vendor.audio.mic.alsa` (`CARD_2_DEV_0`); playback stays on card 0.
 No kernel option and no card reordering is needed.
 
+A headset in the 3.5 mm jack (#292) was never seen: a PC has no `/sys/class/switch/h2w`, `WiredAccessoryManager` logged
+"This kernel does not have wired headset support" and every recording used the built-in microphone. The kernel does report
+the jack as input devices (`SW_HEADPHONE_INSERT`, `SW_MICROPHONE_INSERT`), so `PcDesktopFrameworkOverlay` (vendor/pc/ui) sets
+`config_useDevInputEventForAudioJack`. `primary_audio_policy_configuration.xml` has the matching `Wired Headset`,
+`Wired Headphones` and `Wired Headset Mic` device ports and routes, and the audio HAL patch `0015` lets the primary module
+connect them (they are the card's analog PCM, card 0 device 0, as the stream opens it by default). A display's HDMI or
+DisplayPort jack is also an input device (line out and video out together): `WiredAccessoryManager` ignores those two switches,
+because `HdmiAudioJackObserver` connects displays with the PCM as their address.
+
 A desktop has no internal microphone, and a USB webcam's is the only one (#141). The Sonix onn. 4K Webcam (3938:1390)
 registered no capture PCM, so `0019` gives it a quirk (mixer errors ignored, and the new `SKIP_VALIDATION` flag, which
 accepts its descriptors as the `skip_validation` module parameter would, for this device only), and
