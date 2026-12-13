@@ -1162,8 +1162,9 @@ and `PM: active wakeup source: ...`), the line `woken by no device` never gave.
 - **Wake-ups**: `rootdir/pc-wakeup.sh` stops touchpads, touch screens, IIO sensors and the sensor hub behind them
   (light and proximity sensors woke a PC from S3 by themselves), USB devices that are not keyboards and wired network
   cards from waking a sleeping PC; a closed laptop wakes only from the power button or lid.
-  `setprop persist.vendor.pc.mem_sleep s2idle` (next boot) keeps `s2idle` like the `androidboot.pc.mem_sleep=s2idle`
-  command line does. While the PC sleeps with S3, runtime PM leaves PCI bridges, LPSS, SMBus and the PMC awake
+  `setprop persist.vendor.pc.mem_sleep s2idle` writes `s2idle` to `/sys/power/mem_sleep` at once and at every boot,
+  also on a machine whose kernel picks `deep` by itself (#301); any mode the kernel lists works, and the property
+  wins over `androidboot.pc.mem_sleep=`. While the PC sleeps with S3, runtime PM leaves PCI bridges, LPSS, SMBus and the PMC awake
   (`DeviceTuning`), and a USB controller that sleeps on battery keeps `power/wakeup` `enabled`. A closed lid keeps a docked laptop awake. A wake alarm
   (the lock screen's lock after timeout, a sync) wakes the PC without turning the screen on: the power button's
   `KEY_WAKEUP` after a resume goes out only when something else than the clock woke it (`kernel/patches/0016-*`). The firmware's ACPI companion of a device (`device:44` in `dmesg | grep "woken by"`) counts only when that device may wake the PC (`0038-*`, #286); the log names the device behind it.

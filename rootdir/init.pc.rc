@@ -58,6 +58,10 @@ on property:sys.boot_completed=1
     exec_background - root root -- /system/bin/sh /vendor/bin/pc-wakeup.sh
     exec_background - root root -- /system/bin/sh /vendor/bin/pc-tablet.sh
 
+# The sleep mode chosen with `setprop persist.vendor.pc.mem_sleep` applies at once (pc-wakeup.sh).
+on property:sys.boot_completed=1 && property:persist.vendor.pc.mem_sleep=*
+    exec_background - root root -- /system/bin/sh /vendor/bin/pc-wakeup.sh mem_sleep
+
 on property:sys.boot_completed=1 && property:vendor.pc.guest=true
     exec - system system -- /system/bin/svc power stayon true
 

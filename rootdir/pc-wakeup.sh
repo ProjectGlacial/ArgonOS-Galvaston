@@ -3,6 +3,26 @@
 # events while the PC goes to sleep wakes it again at once (a Dell Latitude 7490's touchpad did; a PC that
 # woke by itself seconds after sleeping, with the light and proximity sensor next to the camera and the
 # touch screen under suspicion). A device's wakeup switch sits on the device itself or on a parent of it.
+
+# Firmware that sets the "low power S0" flag (most Intel laptops since Tiger Lake) makes Linux sleep with s2idle,
+# which keeps the CPU, the memory and every device powered and only reaches a low state when every driver cooperates:
+# a ThinkBook 21DM (i5-1235U) offered S3 ("supports S0 S3 S4 S5") but suspended with s2idle and lost 4% of the
+# battery per hour with the lid closed (#121). S3 needs no driver to cooperate, so it is used whenever the firmware
+# lists it. `setprop persist.vendor.pc.mem_sleep s2idle` (a PC that wakes by itself from S3, or whose devices do not
+# come back from it) or androidboot.pc.mem_sleep=s2idle (GRUB) choose another mode the kernel offers; the property
+# wins and applies at once (init.pc.rc runs `pc-wakeup.sh mem_sleep` when it changes). A machine whose kernel
+# default is deep gets s2idle written, not just deep left out (#301, ASUS E402NA).
+set_mem_sleep() {
+    mem_sleep=/sys/power/mem_sleep
+    wanted=$(getprop persist.vendor.pc.mem_sleep)
+    [ -n "$wanted" ] || wanted=$(getprop ro.boot.pc.mem_sleep)
+    [ -n "$wanted" ] || wanted=deep
+    case " $(tr -d '[]' < "$mem_sleep" 2>/dev/null) " in
+        *" $wanted "*) echo "$wanted" > "$mem_sleep" ;;
+    esac
+}
+[ "$1" = mem_sleep ] && { set_mem_sleep; exit 0; }
+
 # I2C input devices: INPUT_PROP_POINTER (bit 0, touchpads) or INPUT_PROP_DIRECT (bit 1, touch screens).
 for props in /sys/bus/i2c/devices/*/*/input/input*/properties \
              /sys/bus/i2c/devices/*/*/*/input/input*/properties; do
@@ -56,17 +76,5 @@ for dev in /sys/bus/pci/devices/*; do
     case $(cat "$dev/class" 2>/dev/null) in 0x0200*) ;; *) continue ;; esac
     [ -w "$dev/power/wakeup" ] && echo disabled > "$dev/power/wakeup"
 done
-# Firmware that sets the "low power S0" flag (most Intel laptops since Tiger Lake) makes Linux sleep with s2idle,
-# which keeps the CPU, the memory and every device powered and only reaches a low state when every driver cooperates:
-# a ThinkBook 21DM (i5-1235U) offered S3 ("supports S0 S3 S4 S5") but suspended with s2idle and lost 4% of the
-# battery per hour with the lid closed (#121). S3 needs no driver to cooperate, so it is used whenever the firmware
-# lists it. androidboot.pc.mem_sleep=s2idle (GRUB) keeps the kernel's choice for a machine whose S3 fails;
-# so does `setprop persist.vendor.pc.mem_sleep s2idle` (a PC that wakes by itself from S3), applied at the next boot.
-mem_sleep=/sys/power/mem_sleep
-case $(cat "$mem_sleep" 2>/dev/null) in
-    *deep*) case "$(getprop ro.boot.pc.mem_sleep)$(getprop persist.vendor.pc.mem_sleep)" in
-        *s2idle*) ;;
-        *) echo deep > "$mem_sleep" ;;
-    esac ;;
-esac
+set_mem_sleep
 exit 0
