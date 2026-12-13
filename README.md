@@ -1660,6 +1660,16 @@ Two more options sit next to it in Settings > System:
   end, with a line between them; with two bars it holds the apps, then the buttons. The launcher centers the group around the status
   width SystemUI reports (`pc_status_width_px`) and says where the status area ends (`Settings.System`
   `pc_dock_status_end_px`); the status window moves there.
+- **Floating bar** (`pc_bar_floating`, 1 when unset, #315): the Single bar and the docks float 6 dp above the edge. Off puts
+  them on the edge with no gap (no rounded corners or shadow either). **Attach to the edge when a window is maximized**
+  (`pc_bar_attach_maximized`, 0 when unset, needs the floating bar): the floating bar slides onto the edge (220 ms, the gap, the
+  corners, the shadow and the side inset close) while the focused freeform window of its display is maximized, and floats
+  again when none is. "Maximized" is the shell's own test, `DesktopModeUtils.isTaskMaximized` (the task's bounds equal the
+  display's stable bounds): `PcBarAttachReporter` in the window decoration view model writes `Settings.System`
+  `pc_bar_attached` (`_<displayId>` for other displays) on every change of the focused task. With the option on, the
+  desktop's maximize bounds (`DisplayLayout`) stop above the bar alone, and the taskbar reports the height without the gap
+  to the apps (`PcBar.insetsReductionPx`), so a maximized window never leaves a gap or goes under the bar. The
+  status window follows the same slide. SystemUI restarts on a change of either option.
 - **Clock before the network icon** (`pc_clock_before_status`, 0 when unset, Single bar and Classic layout): the
   clock moves to the left of the status icons, so the status area reads clipboard, clock, network, notifications bell.
   SystemUI follows it live (`PcBarSettings.clockBeforeStatus`). Settings > System > Taskbar > Status area.
