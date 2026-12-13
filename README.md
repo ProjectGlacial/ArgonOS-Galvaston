@@ -2115,6 +2115,15 @@ The app list, from the search button of the task bar.
 
 Login screen of an installed system, from the second boot on.
 
+**Login screen options** (Settings > System > Login screen, #313): hide "Use as guest" (`pc_login_hide_guest`) and
+"Add user" (`pc_login_hide_add_user`), pick a default user (`pc_login_default_user`, one of the full users,
+cleared when that user is removed) and go straight to it (`pc_login_straight`, only with a default user). All
+four are `Settings.Global`, because PcLogin runs as the headless system user and Settings writes as the person's
+own user. With "straight" on, the login screen skips the cards and opens the default user's PIN, password or
+pattern panel; the first visit after boot signs a user without a lock in with no click. "Other users" on the panel
+shows the cards, so it never locks anyone out. Defaults: everything off and no default user, the screen as before.
+PcLogin follows the keys live (a content observer) when it is showing, and reads them at its next start otherwise.
+
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE). Copyright 2026 Mateus Seiboth. Third-party code keeps its own
