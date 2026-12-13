@@ -1,0 +1,2 @@
+# The audio policy reads Settings > Sound > Bit-perfect USB audio.
+get_prop(audioserver, pc_audio_settings_prop)

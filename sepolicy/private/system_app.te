@@ -7,3 +7,5 @@ system_internal_prop(ctl_pc_facetimehd_fw_prop)
 set_prop(system_app, ctl_pc_facetimehd_fw_prop)
 # Settings > Display: use only the external display, for drm_hwcomposer.
 set_prop(system_app, pc_display_settings_prop)
+# Settings > Sound: bit-perfect output to a USB DAC for the audio policy.
+set_prop(system_app, pc_audio_settings_prop)

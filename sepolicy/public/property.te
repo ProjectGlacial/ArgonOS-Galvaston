@@ -6,3 +6,6 @@ system_restricted_prop(pc_modem_settings_prop)
 
 # Settings > Display > Use only the external display (persist.sys.pc.display.*): set by Settings, read by the display HAL (vendor).
 system_restricted_prop(pc_display_settings_prop)
+
+# Settings > Sound > Bit-perfect USB audio (persist.sys.pc.audio.usb_bitperfect): set by Settings, read by audioserver (the audio policy).
+system_restricted_prop(pc_audio_settings_prop)

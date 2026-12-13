@@ -25,3 +25,6 @@ ctl.start$pc-facetimehd-fw u:object_r:ctl_pc_facetimehd_fw_prop:s0
 
 # Display settings, set by Settings and read by drm_hwcomposer's service.
 persist.sys.pc.display.external_only u:object_r:pc_display_settings_prop:s0 exact bool
+
+# Audio settings, set by Settings and read by the audio policy (frameworks/av patches/).
+persist.sys.pc.audio.usb_bitperfect u:object_r:pc_audio_settings_prop:s0 exact bool

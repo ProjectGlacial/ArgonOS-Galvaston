@@ -1574,6 +1574,20 @@ failed to write ...: Permission denied`, about 2000 times a boot on a Celeron N4
 they started in, and the background groups' limits (`blkio.bfq.weight 10` in `init.rc`) did not reach them.
 As in Android's kernel, a task with CAP_SYS_NICE (system_server) may now move any task.
 
+## Bit-perfect USB audio
+
+Music to a USB DAC can go out unchanged (#317): no AudioFlinger mixing, resampling or volume, at the rate, format
+and channels the DAC reports (up to 24 bit / 192 kHz, whatever it supports). `audio/usb_audio_policy_configuration.xml`
+is AOSP's USB policy file plus a `usb_device bit-perfect output` mix port (`AUDIO_OUTPUT_FLAG_BIT_PERFECT`, no
+profiles: the audio HAL fills them from the connected DAC, as for the normal USB port, and opens the PCM with exactly
+the requested rate and format). Apps that know the API use `AudioManager.setPreferredMixerAttributes()` with
+`MIXER_BEHAVIOR_BIT_PERFECT`. **Settings > Sound > Audio > Bit-perfect USB audio** (off by default,
+`persist.sys.pc.audio.usb_bitperfect`) does the same for every player: `patches/frameworks/av/0001` makes the audio
+policy give a media track on a USB output the bit-perfect path, with the track's own configuration, when the DAC has
+it. It applies from the next track. A player that sends a rate or format the DAC lacks is mixed as usual.
+`dumpsys media.audio_policy` shows the port under the `usb` module and the active choice under "Preferred mixer audio
+configuration".
+
 ## Ad blocking
 
 Settings > Network & internet > Ad blocking blocks ad and tracker domains in every app, from the block lists you

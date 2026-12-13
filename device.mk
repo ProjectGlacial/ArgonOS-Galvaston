@@ -254,11 +254,24 @@ PRODUCT_SYSTEM_EXT_PROPERTIES += ro.surface_flinger.pacesetter_prefers_internal=
 # the screen blacked out for a moment during the mode change (#174). A mouse sends no touch hint.
 PRODUCT_SYSTEM_EXT_PROPERTIES += ro.surface_flinger.set_touch_timer_ms=0
 
-$(call inherit-product, frameworks/av/services/audiopolicy/audio_policy_config_vendor_1.mk)
+# Same as frameworks/av's audio_policy_config_vendor_1.mk, minus its USB policy file: audio/ carries our own
+# (the AOSP one plus a bit-perfect mix port for USB DACs, #317) and both install the same vendor/etc file.
+$(call soong_config_set_bool,frameworks_av,use_aosp_audio_effects_config,true)
+$(call soong_config_set_bool,frameworks_av,use_aosp_audio_policy_volumes,true)
+$(call soong_config_set_bool,frameworks_av,use_aosp_default_volume_tables,true)
+$(call soong_config_set_bool,frameworks_av,use_aosp_r_submix_audio_policy_configuration,true)
+$(call soong_config_set_bool,frameworks_av,use_aosp_surround_sound_configuration_5_0,true)
+PRODUCT_PACKAGES += \
+    aosp_audio_effects.xml \
+    aosp_audio_policy_volumes.xml \
+    aosp_default_volume_tables.xml \
+    aosp_r_submix_audio_policy_configuration.xml \
+    aosp_surround_sound_configuration_5_0.xml
 $(call inherit-product, hardware/interfaces/audio/aidl/default/audio_effects.mk)
 PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/audio/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
     device/pc/pc_x86_64/audio/primary_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/primary_audio_policy_configuration.xml \
+    device/pc/pc_x86_64/audio/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_with_le_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_with_le_audio_policy_configuration_7_0.xml
 
 # Wi-Fi (nl80211, no vendor HAL) and Bluetooth (HCI user channel on any controller).
