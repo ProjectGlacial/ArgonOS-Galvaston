@@ -1667,6 +1667,11 @@ Two more options sit next to it in Settings > System:
   window and its contents, and `DisplayLayout` the taskbar height that maximized apps stop above. The taskbar
   is made again on a change, SystemUI restarts like it does for the layout. The gap under a floating bar and the
   bar's side margins stay the same. Settings > System > Taskbar.
+- **Separate panels** (`pc_separate_shade`, 0 when unset, Single bar and Classic layout): the status icons open
+  the quick settings panel and the bell opens the notifications panel, each alone and highlighting only its own
+  button, instead of one column of both from either button (`PcMergedShadeStartable` and the stacking in
+  `OverlayShade` are off). Meant for small screens, where the combined column does not fit. SystemUI restarts on a
+  change, like it does for the layout. Settings > System > Taskbar.
 - **Media player on the bar** (`pc_media_chip`, 1 when unset): off hides the media chip and its popup.
 - **Auto hide the bars** (`pc_bar_autohide`, 0 when unset, two bars and Single bar): the taskbar, and the top bar
   of the two bars layout, hide, and apps (maximized and fullscreen windows too) use the whole screen. Each bar
