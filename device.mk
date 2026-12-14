@@ -139,11 +139,12 @@ PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/bluetooth/firmware/LICENCE.cypress:$(TARGET_COPY_OUT_VENDOR)/etc/licenses/cypress-bt/LICENCE.cypress
 PRODUCT_PACKAGES += $(if $(PC_FIRMWARE_LINKS_BP),pc_firmware_links)
 
-# Broadcom Bluetooth patches that linux-firmware does not have (#322: BCM4356A2, USB 0a5c:6420, build 0293, from
-# winterheart/broadcom-bt-firmware). Broadcom's WIDCOMM license gives no right to redistribute them, so they live in
-# the local vendor/pc-bt-local (never pushed): builds without it simply lack those patches and the controller
-# stays on its ROM code (Low Energy only, no classic scan).
-$(call inherit-product-if-exists, vendor/pc-bt-local/bt_firmware.mk)
+# Bluetooth patches that are not ours to ship (Broadcom's WIDCOMM license forbids redistribution): pc-bt-firmware.sh
+# downloads them on the PC and binds each over an empty placeholder here, where the kernel looks. One placeholder per
+# line of the script's table (#322: BCM4356A2, USB 0a5c:6420).
+PRODUCT_COPY_FILES += \
+    device/pc/pc_x86_64/rootdir/pc-bt-firmware.sh:$(TARGET_COPY_OUT_VENDOR)/bin/pc-bt-firmware.sh \
+    device/pc/pc_x86_64/bluetooth/firmware/placeholder/BCM4356A2-0a5c-6420.hcd:$(TARGET_COPY_OUT_VENDOR)/firmware/brcm/BCM4356A2-0a5c-6420.hcd
 
 # Broadcom's wl (kernel/build_wl.sh) comes with a license that has to accompany every copy of it.
 PC_KERNEL_OUT ?= out/kernel-pc
@@ -186,7 +187,8 @@ PRODUCT_PACKAGES += \
     vulkan.pc \
     pc-vulkan-probe
 
-# curl: pc-facetimehd-firmware.sh downloads the FaceTime HD camera's firmware from Apple with range requests.
+# curl: pc-facetimehd-firmware.sh downloads the FaceTime HD camera's firmware from Apple with range requests, and
+# pc-bt-firmware.sh the Bluetooth patches.
 PRODUCT_PACKAGES += curl
 # xz for pc-facetimehd-firmware.sh (toybox has none): xzcat/
 PRODUCT_PACKAGES += pc-xzcat

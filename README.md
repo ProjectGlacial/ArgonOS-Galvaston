@@ -1037,13 +1037,20 @@ and `PM: active wakeup source: ...`), the line `woken by no device` never gave.
   `HT Avail timeout` and there is no `wlan0` (#294).
   **Broadcom Bluetooth patches** (`.hcd`): a Broadcom combo chip with no patch in `/vendor/firmware/brcm` works as
   Low Energy only (classic scan finds nothing). linux-firmware has only `BCM-0a5c-6410.hcd`. The MateBook HZ-W19's
-  BCM4356A2 (USB `0a5c:6420`, #322) gets `BCM4356A2-0a5c-6420.hcd` (build 0293) from the local `vendor/pc-bt-local`,
-  taken from [winterheart/broadcom-bt-firmware](https://github.com/winterheart/broadcom-bt-firmware) at commit
-  `f326999656515a0749258dfefb7cc6731e9933d5`, sha256
-  `1de8298472cc7fa7b794b51fb639d309bbcaf0082c6fa1fea3fa62713098f65a`. Broadcom's license lets the file be used only
-  with Broadcom products and does not allow redistribution, so it is kept out of this public repository (private
-  buildkit, with the license text next to it). Another PID's patch must not stand in for it: the 13d3:3485 one hangs
-  this controller.
+  BCM4356A2 (USB `0a5c:6420`, #322) needs `BCM4356A2-0a5c-6420.hcd` (build 0293). Broadcom's WIDCOMM license lets the
+  file be used only with Broadcom products and does not allow redistribution, so it is not in the image or in any repo:
+  the PC downloads it itself, as it does Apple's camera firmware. `rootdir/pc-bt-firmware.sh` has a table (USB id, name,
+  URL, sha256); the only entry is [winterheart/broadcom-bt-firmware](https://github.com/winterheart/broadcom-bt-firmware)
+  at commit `f326999656515a0749258dfefb7cc6731e9933d5`, 41531 bytes, sha256
+  `1de8298472cc7fa7b794b51fb639d309bbcaf0082c6fa1fea3fa62713098f65a`. When the controller is on the USB bus and the system
+  is up (`boot_completed`), the script waits for a network that is not metered, downloads the file (7 tries, 30 s doubling
+  up to 10 min), checks the sha256 (a mismatch installs nothing and is logged) and keeps it in
+  `/metadata/pc-firmware/btfw`. The kernel only looks in the read-only `/vendor/firmware`, so the image carries an empty
+  placeholder `brcm/BCM4356A2-0a5c-6420.hcd` and the file is bound over it (at post-fs on later boots). After the first
+  download the controller is re-enumerated once (`authorized` 0 then 1) so btusb loads the patch without a reboot; a
+  marker in `/dev` allows one re-enumeration per boot. `persist.vendor.pc.btfw.download=0` turns the download off; log:
+  `logcat -s pc-bt-firmware`. Another PID's patch must not stand in for it: the 13d3:3485 one hangs this controller.
+  A new entry means a new line in the table and a new placeholder in `device.mk`.
 
   **License of `wl`**: Broadcom's Software License Agreement (`lib/LICENSE.txt` in the tarball, shipped as
   `/vendor/etc/licenses/broadcom-wl/LICENSE.txt`) lets anyone distribute the software "complete, unmodified and

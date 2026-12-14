@@ -30,6 +30,8 @@ on post-fs
     exec - root root -- /system/bin/sh /vendor/bin/pc-camera.sh
     # The FaceTime HD camera of MacBooks, when Apple's firmware is already on this PC (pc-facetimehd.sh).
     exec_background - root root -- /system/bin/sh /vendor/bin/pc-facetimehd.sh
+    # Bluetooth patches downloaded on an earlier boot, bound where the kernel looks (pc-bt-firmware.sh).
+    exec_background - root root -- /system/bin/sh /vendor/bin/pc-bt-firmware.sh
 
 on fs
     # pc-init (the initrd) mounted the system and /data before Android started; there is nothing left
@@ -78,6 +80,17 @@ service pc-facetimehd-fw /system/bin/sh /vendor/bin/pc-facetimehd-firmware.sh
     group root inet
     oneshot
     disabled
+
+# Bluetooth patches that are not ours to ship (Broadcom's license): the PC downloads the one its controller needs, once
+# the system is up and the network is not metered (rootdir/pc-bt-firmware.sh).
+service pc-bt-firmware /system/bin/sh /vendor/bin/pc-bt-firmware.sh download
+    user root
+    group root inet
+    oneshot
+    disabled
+
+on property:sys.boot_completed=1
+    start pc-bt-firmware
 
 # Wi-Fi without a vendor HAL: the framework starts the supplicant and adds wlan0 through its HAL, with
 # /data/vendor/wifi/wpa/wpa_supplicant.conf made from our template (wifi/wpa_supplicant.conf). The
