@@ -303,21 +303,27 @@ constexpr std::array<LimitProps, 2> kLimitProps = {{
 }  // namespace
 
 void Controller::publishPowerLimits() {
-    for (const LimitProps& props : kLimitProps) {
+    for (size_t i = 0; i < kLimitProps.size(); i++) {
+        const LimitProps& props = kLimitProps[i];
         std::optional<WattRange> range =
                 powerLimits_ ? powerLimits_->range(props.limit) : std::nullopt;
         if (!range && GetProperty(props.rangeProp, "").empty()) continue;
         // The firmware's value, kept for the whole boot even if the HAL restarts after a change.
+        // Until the HAL writes a limit, the highest value seen is the firmware's: a PC booted on
+        // battery may have it lowered already, and the AC value shows once it is plugged in.
+        std::optional<bool>& open = firmwareOpen_[i];
+        if (!open) open = GetProperty(props.firmwareProp, "").empty();
         const std::optional<int> now = powerLimits_ ? powerLimits_->current(props.limit) : std::nullopt;
-        if (now && GetProperty(props.firmwareProp, "").empty()) {
+        int firmware = 0;
+        android::base::ParseInt(GetProperty(props.firmwareProp, ""), &firmware);
+        if (now && *open && *now > firmware) {
             android::base::SetProperty(props.firmwareProp, std::to_string(*now));
+            firmware = *now;
         }
         // The range reaches the firmware's value: RAPL's maximum is the TDP or, without one,
         // twice the limit in force, which a low battery limit had lowered. A Dell Latitude 7490
         // (PL1 22 W, PL2 44 W from the firmware) offered 5 to 15 W and, once on 5 W, 5 to 10 W
         // for the boost.
-        int firmware = 0;
-        android::base::ParseInt(GetProperty(props.firmwareProp, ""), &firmware);
         if (range) range->max = std::max(range->max, firmware);
         setIfChanged(props.rangeProp,
                      range ? std::to_string(range->min) + "," + std::to_string(range->max) : "");
@@ -331,15 +337,22 @@ void Controller::updatePowerLimits() {
     for (const LimitProps& props : kLimitProps) {
         applied += "|" + GetProperty(onBattery ? props.batteryProp : props.acProp, "");
     }
-    if (applied == appliedPowerLimits_) return;
-    for (const LimitProps& props : kLimitProps) {
+    const bool changed = applied != appliedPowerLimits_;
+    for (size_t i = 0; i < kLimitProps.size(); i++) {
+        const LimitProps& props = kLimitProps[i];
         int watts = 0;
         android::base::ParseInt(GetProperty(onBattery ? props.batteryProp : props.acProp, ""), &watts);
         int firmware = 0;
         android::base::ParseInt(GetProperty(props.firmwareProp, ""), &firmware);
-        // The default: the firmware's value, written back only once Settings changed something.
+        // The default keeps the firmware's value: nothing is written while the limit holds it or
+        // more (a firmware that raises it on AC stays in charge), and it is written back when the
+        // firmware lets it fall, as an EC does on battery (a Chromebook with an Apollo Lake went to
+        // 2 W and 398 MHz). A setting from Settings is written when it changes.
+        const std::optional<int> now = powerLimits_->current(props.limit);
+        const bool isFallen = watts <= 0 && now && *now < firmware;
+        if (watts > 0 ? !changed : !isFallen) continue;
+        if (watts > 0) firmwareOpen_[i] = false;
         const int target = watts > 0 ? watts : firmware;
-        if (target <= 0 || (watts <= 0 && appliedPowerLimits_.empty())) continue;
         LOG(INFO) << powerLimits_->name() << (props.limit == Limit::kSustained ? " PL1 " : " PL2 ")
                   << target << " W" << (onBattery ? " on battery" : " on AC");
         powerLimits_->set(props.limit, target);

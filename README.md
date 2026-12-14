@@ -1569,7 +1569,7 @@ IdeaPad's `conservation_mode` (about 60%).
 
 Properties the HAL sets for Settings: `vendor.pc.power.turbo`, `.cstates`, `.fan_curve` (`1` when the
 control exists), `vendor.pc.power.pl1` and `.pl2` (`min,max` in watts), `.pl1_firmware` and
-`.pl2_firmware` (the limits found at boot, which the default writes back), `vendor.pc.power.profiles` (the profiles this PC can apply, comma
+`.pl2_firmware` (the limits the firmware set, the highest seen before the HAL first writes one; the default writes them back whenever the firmware lets one fall below, such as an EC cutting PL2 to 2 W on battery), `vendor.pc.power.profiles` (the profiles this PC can apply, comma
 separated, empty without EPP or platform profile), `vendor.pc.power.charge_limit` (`1` when a limit can
 be set) and `vendor.pc.power.charge_limit_fixed` (the fixed cap, when that is all there is). SELinux:
 `pc_power_settings_prop` (system_ext public, set by `system_app`) and `vendor_pc_power_prop` (vendor).

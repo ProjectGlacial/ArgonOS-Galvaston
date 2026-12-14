@@ -135,6 +135,8 @@ class Controller {
     std::optional<CStates> appliedCStates_;
     std::optional<FanCurve> appliedFanCurve_;
     std::string appliedPowerLimits_;
+    // Per limit: whether the firmware's value is still being read (the HAL has not written it).
+    std::array<std::optional<bool>, 2> firmwareOpen_;
     std::unique_ptr<PowerLimitControl> powerLimits_;
     DeviceTuning tuning_;
     std::vector<SavedKnob> cpuSavings_;
