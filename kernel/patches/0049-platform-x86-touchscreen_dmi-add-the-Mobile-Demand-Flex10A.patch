@@ -1,0 +1,52 @@
+From: LineageOS for PCs (issue #294)
+Subject: [PATCH] platform/x86: touchscreen_dmi: add the Mobile Demand Flex10A
+
+The Flex10A (Cherry Trail rugged laptop) has a Silead GSL3680 touchscreen at
+ACPI MSSL1680:00 with no entry in touchscreen_dmi, so silead_ts asked for the
+generic silead/mssl1680.fw and failed with error -2 at every boot. Name its own
+firmware, silead/gsl3680-mobiledemand-flex10a.fw, give the 10 fingers and the
+1984x1280 channel size of the controller's configuration. The panel is 800x1280
+and its axis orientation is not known yet, so no swap or invert flag is set.
+
+The entry matches the DMI strings the reporter read on the machine.
+
+---
+diff --git a/drivers/platform/x86/touchscreen_dmi.c b/drivers/platform/x86/touchscreen_dmi.c
+--- a/drivers/platform/x86/touchscreen_dmi.c
++++ b/drivers/platform/x86/touchscreen_dmi.c
+@@ -554,6 +554,19 @@
+ 	.properties	= jumper_ezpad_mini3_props,
+ };
+ 
++static const struct property_entry mobiledemand_flex10a_props[] = {
++	PROPERTY_ENTRY_U32("touchscreen-size-x", 1984),
++	PROPERTY_ENTRY_U32("touchscreen-size-y", 1280),
++	PROPERTY_ENTRY_STRING("firmware-name", "gsl3680-mobiledemand-flex10a.fw"),
++	PROPERTY_ENTRY_U32("silead,max-fingers", 10),
++	{ }
++};
++
++static const struct ts_dmi_data mobiledemand_flex10a_data = {
++	.acpi_name	= "MSSL1680:00",
++	.properties	= mobiledemand_flex10a_props,
++};
++
+ static const struct property_entry mpman_converter9_props[] = {
+ 	PROPERTY_ENTRY_U32("touchscreen-min-x", 8),
+ 	PROPERTY_ENTRY_U32("touchscreen-min-y", 8),
+@@ -1457,6 +1472,15 @@
+ 			DMI_MATCH(DMI_PRODUCT_NAME, "FlexBook edge11 - M-FBE11"),
+ 		},
+ 	},
++	{
++		/* Mobile Demand Flex10A */
++		.driver_data = (void *)&mobiledemand_flex10a_data,
++		.matches = {
++			DMI_MATCH(DMI_SYS_VENDOR, "MobileDemand"),
++			DMI_MATCH(DMI_PRODUCT_NAME, "Flex10A"),
++			DMI_MATCH(DMI_BOARD_NAME, "02.PMA.EMH88111V03"),
++		},
++	},
+ 	{
+ 		/* MP Man Converter 9 */
+ 		.driver_data = (void *)&mpman_converter9_data,
