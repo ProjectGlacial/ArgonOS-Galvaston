@@ -880,7 +880,12 @@ how long it slept. batterystats and `dumpsys suspend_control_internal` show them
   (`debug.mesa.nouveau.use.zink=false` in `device.mk`; Mesa's loader would pick Zink on NVK there). Blackwell, which
   nouveau's OpenGL does not run, gets Zink. To try Zink on Turing to Ada: `setprop debug.mesa.nouveau.use.zink
   true`, then `stop; start` (until the next boot). Check: `dmesg | grep -i gsp` shows `RM version: 570.144`, and
-  `cmd gpu vkjson` names the card with `NVK` in its `deviceName`.
+  `cmd gpu vkjson` names the card with `NVK` in its `deviceName`. Before Volta the display reads the pitch of a
+  linear buffer in units of 256 bytes, and Mesa gave linear scanout buffers the 128 byte alignment of any texture
+  (it looked for the bind flags in the wrong field): on a screen whose width is not a multiple of 64 pixels (1680,
+  1440, 1366) the display stopped and the screen froze (#340). `patches/external/mesa3d/0007` gives them 256 bytes,
+  and `kernel/patches/0052` refuses a plane whose linear pitch the display cannot read, so drm_hwcomposer composes
+  that layer on the GPU instead.
 - **Processor**: Android's x86_64 build needs SSSE3, SSE4.1, **SSE4.2** and **POPCNT** (Intel Core 1st
   generation or newer, AMD Bulldozer or Jaguar or newer). A Core 2 starts the kernel and then panics when
   `init` meets an unknown instruction (`Attempted to kill init! exitcode=0x00000004`).

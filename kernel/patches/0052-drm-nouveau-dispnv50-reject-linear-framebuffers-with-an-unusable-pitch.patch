@@ -1,0 +1,45 @@
+From: LineageOS for PCs (issue #340)
+Subject: [PATCH] drm/nouveau/dispnv50: reject linear framebuffers with an unusable pitch on pre-GV100
+
+Base and overlay channels before GV100 program the pitch of a linear
+surface as pitch >> 8 (SURFACE_SET_STORAGE_PITCH, in units of 256 bytes).
+A framebuffer whose pitch is not a multiple of 256 is accepted by the
+atomic check, its pitch is truncated, and the channel raises an
+INVALID_STATE exception: the base channel times out and every later
+commit fails with -EBUSY, the screen stays frozen.
+
+A 1680x1050 XRGB8888 buffer with a 128 byte aligned pitch (6784) is
+enough to trigger it on a GK106: the display reads 6656, less than the
+6720 bytes of a line.
+
+Reject such framebuffers in the atomic check, so userspace that tests a
+plane configuration (a test-only commit) gets -EINVAL and falls back to
+composition on another plane instead of wedging the display. The cursor
+keeps its own packed-pitch rule in curs507a_acquire(), and GV100+ window
+channels take the pitch in units of 64 bytes, so neither is affected.
+
+---
+diff --git a/drivers/gpu/drm/nouveau/dispnv50/wndw.c b/drivers/gpu/drm/nouveau/dispnv50/wndw.c
+index 2635458d5..3fb990346 100644
+--- a/drivers/gpu/drm/nouveau/dispnv50/wndw.c
++++ b/drivers/gpu/drm/nouveau/dispnv50/wndw.c
+@@ -308,6 +308,19 @@ nv50_wndw_atomic_check_acquire(struct nv50_wndw *wndw, bool modeset,
+ 			asyw->image.blocks[0] = fb->pitches[0] / 64;
+ 			asyw->image.pitch[0] = 0;
+ 		} else {
++			/* Base and overlay channels before GV100 take the pitch
++			 * of a linear surface in units of 256 bytes, any other
++			 * pitch is cut short and the channel stops with an
++			 * INVALID_STATE error. The cursor has its own pitch
++			 * rule, see curs507a_acquire().
++			 */
++			if (wndw->plane.type != DRM_PLANE_TYPE_CURSOR &&
++			    nv50_disp(wndw->plane.dev)->disp->object.oclass < GV100_DISP &&
++			    fb->pitches[0] % 256) {
++				NV_ATOMIC(drm, "%s: linear pitch %u is not a multiple of 256\n",
++					  wndw->plane.name, fb->pitches[0]);
++				return -EINVAL;
++			}
+ 			asyw->image.layout = NV507C_SURFACE_SET_STORAGE_MEMORY_LAYOUT_PITCH;
+ 			asyw->image.blockh = NV507C_SURFACE_SET_STORAGE_BLOCK_HEIGHT_ONE_GOB;
+ 			asyw->image.blocks[0] = 0;
