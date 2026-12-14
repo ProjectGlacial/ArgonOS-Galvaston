@@ -1,0 +1,66 @@
+From: LineageOS for PCs
+Subject: [PATCH] x86/cpu: hide a failed RDRAND from userspace on AMD
+
+When the RDRAND self test in x86_init_rdrand() fails, the kernel clears
+X86_FEATURE_RDRAND for itself, but CPUID Fn1 ECX[30] stays set. Userspace
+still sees RDRAND, BoringSSL in vendor.keymint-default runs it, fails its
+own health check and aborts together with keystore2, and init reboots the
+device after a few crashes: a boot loop without logs.
+
+Also clear the bit in MSR_AMD64_CPUID_FN_1 (bit 62) on AMD, the same way
+clear_rdrand_cpuid_bit() does for families 0x15 and 0x16. Check that
+the bit really went away, since a hypervisor may ignore the MSR.
+
+The MSR is only saved over suspend for AMD families 0x15 and 0x16, so after
+resume the BIOS value would expose RDRAND again. Add family 0x17 to
+msr_save_cpu_table in arch/x86/power/cpu.c. On a Zen 1 CPU whose RDRAND is
+fine this saves and restores an unchanged MSR value.
+
+x86_init_rdrand() runs at the end of identify_cpu(), after c_init(), on
+the BSP and on every AP, so each CPU clears its own copy of the MSR.
+Nothing changes when RDRAND passes the self test or on non-AMD CPUs.
+
+Reported and tested on an HP 14s-dk1xxx (Athlon Gold 3150U): the CPUID
+bit clears. The suspend part is untested on hardware.
+
+---
+--- a/arch/x86/kernel/cpu/rdrand.c
++++ b/arch/x86/kernel/cpu/rdrand.c
+@@ -10,6 +10,8 @@
+ 
+ #include <asm/processor.h>
+ #include <asm/archrandom.h>
++#include <asm/cpuid/api.h>
++#include <asm/msr.h>
+ #include <asm/sections.h>
+ 
+ /*
+@@ -46,5 +48,18 @@
+ 		clear_cpu_cap(c, X86_FEATURE_RDRAND);
+ 		clear_cpu_cap(c, X86_FEATURE_RDSEED);
+ 		pr_emerg("RDRAND is not reliable on this platform; disabling.\n");
++
++		/*
++		 * Userspace (BoringSSL, OpenSSL) trusts CPUID and aborts when
++		 * RDRAND fails its health check. Hide the bit as well. The
++		 * suspend path saves and restores this MSR (arch/x86/power/cpu.c).
++		 */
++		if (c->x86_vendor == X86_VENDOR_AMD && (cpuid_ecx(1) & BIT(30))) {
++			msr_clear_bit(MSR_AMD64_CPUID_FN_1, 62);
++			if (cpuid_ecx(1) & BIT(30))
++				pr_warn_once("RDRAND CPUID bit could not be cleared via MSR.\n");
++			else
++				pr_info_once("RDRAND CPUID bit cleared via MSR for userspace.\n");
++		}
+ 	}
+ }
+--- a/arch/x86/power/cpu.c
++++ b/arch/x86/power/cpu.c
+@@ -470,6 +470,7 @@
+ static const struct x86_cpu_id msr_save_cpu_table[] = {
+ 	X86_MATCH_VENDOR_FAM(AMD, 0x15, &msr_save_cpuid_features),
+ 	X86_MATCH_VENDOR_FAM(AMD, 0x16, &msr_save_cpuid_features),
++	X86_MATCH_VENDOR_FAM(AMD, 0x17, &msr_save_cpuid_features),
+ 	{}
+ };
+ 
