@@ -1,0 +1,99 @@
+From 3db3faa5ac446ae9b0a792bfe515bdc269d1c244 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Mon, 14 Dec 2026 08:50:25 -0400
+Subject: [PATCH] Network traffic: arrows in the PC icon style
+
+The upload and download arrows next to the traffic rate are redrawn as solid
+arrows on the 24 dp grid of the PC status icons, 18 dp square.
+
+Change-Id: I29c6e51d03c4279de7d2999f1c085dfc544389ae
+---
+ .../drawable/stat_sys_network_traffic_down.xml   | 16 ++++------------
+ .../res/drawable/stat_sys_network_traffic_up.xml | 16 ++++------------
+ .../drawable/stat_sys_network_traffic_updown.xml | 16 ++++------------
+ 3 files changed, 12 insertions(+), 36 deletions(-)
+
+diff --git a/lineage/res/res/drawable/stat_sys_network_traffic_down.xml b/lineage/res/res/drawable/stat_sys_network_traffic_down.xml
+index 78ebbf6..d2e2fc2 100644
+--- a/lineage/res/res/drawable/stat_sys_network_traffic_down.xml
++++ b/lineage/res/res/drawable/stat_sys_network_traffic_down.xml
+@@ -4,19 +4,11 @@
+      SPDX-License-Identifier: Apache-2.0
+ -->
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="14dp"
++    android:width="18dp"
+     android:height="18dp"
+-    android:viewportWidth="14"
+-    android:viewportHeight="18">
+-
++    android:viewportWidth="24"
++    android:viewportHeight="24">
+     <path
+-        android:name="down"
+         android:fillColor="#FFFFFFFF"
+-        android:pathData="M9,16l3-3h-2V8H8v5H6L9,16z" />
+-
+-    <path
+-        android:name="up"
+-        android:fillColor="#4DFFFFFF"
+-        android:pathData="M5,2L2,5h2v5h2V5h2L5,2z" />
+-
++        android:pathData="M8,15.6 L11,15.6 L11,3 L13,3 L13,15.6 L16,15.6 Q16.4,15.6 16.4,16 Q16.4,16.15 16.3,16.26 L12.3,20.86 Q12.17,21.01 12.03,21.02 Q11.89,21.03 11.74,20.9 Q11.72,20.88 11.7,20.86 L7.7,16.26 Q7.57,16.11 7.58,15.97 Q7.59,15.83 7.74,15.7 Q7.85,15.6 8,15.6 Z" />
+ </vector>
+diff --git a/lineage/res/res/drawable/stat_sys_network_traffic_up.xml b/lineage/res/res/drawable/stat_sys_network_traffic_up.xml
+index 99349da..220b33e 100644
+--- a/lineage/res/res/drawable/stat_sys_network_traffic_up.xml
++++ b/lineage/res/res/drawable/stat_sys_network_traffic_up.xml
+@@ -4,19 +4,11 @@
+      SPDX-License-Identifier: Apache-2.0
+ -->
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="14dp"
++    android:width="18dp"
+     android:height="18dp"
+-    android:viewportWidth="14"
+-    android:viewportHeight="18">
+-
++    android:viewportWidth="24"
++    android:viewportHeight="24">
+     <path
+-        android:name="down"
+-        android:fillColor="#4DFFFFFF"
+-        android:pathData="M9,16l3-3h-2V8H8v5H6L9,16z" />
+-
+-    <path
+-        android:name="up"
+         android:fillColor="#FFFFFFFF"
+-        android:pathData="M5,2L2,5h2v5h2V5h2L5,2z" />
+-
++        android:pathData="M7.7,7.74 L11.7,3.14 Q11.83,2.99 11.97,2.98 Q12.11,2.97 12.26,3.1 Q12.28,3.12 12.3,3.14 L16.3,7.74 Q16.43,7.89 16.42,8.03 Q16.41,8.17 16.26,8.3 Q16.15,8.4 16,8.4 L13,8.4 L13,21 L11,21 L11,8.4 L8,8.4 Q7.6,8.4 7.6,8 Q7.6,7.85 7.7,7.74 Z" />
+ </vector>
+diff --git a/lineage/res/res/drawable/stat_sys_network_traffic_updown.xml b/lineage/res/res/drawable/stat_sys_network_traffic_updown.xml
+index b5d80ba..2a29247 100644
+--- a/lineage/res/res/drawable/stat_sys_network_traffic_updown.xml
++++ b/lineage/res/res/drawable/stat_sys_network_traffic_updown.xml
+@@ -4,19 +4,11 @@
+      SPDX-License-Identifier: Apache-2.0
+ -->
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="14dp"
++    android:width="18dp"
+     android:height="18dp"
+-    android:viewportWidth="14"
+-    android:viewportHeight="18">
+-
++    android:viewportWidth="24"
++    android:viewportHeight="24">
+     <path
+-        android:name="down"
+         android:fillColor="#FFFFFFFF"
+-        android:pathData="M9,16l3-3h-2V8H8v5H6L9,16z" />
+-
+-    <path
+-        android:name="up"
+-        android:fillColor="#FFFFFFFF"
+-        android:pathData="M5,2L2,5h2v5h2V5h2L5,2z" />
+-
++        android:pathData="M12.25,15.85 L15.25,15.85 L15.25,6.5 L17.25,6.5 L17.25,15.85 L20.25,15.85 Q20.65,15.85 20.65,16.25 Q20.65,16.4 20.55,16.51 L16.55,21.11 Q16.42,21.26 16.28,21.27 Q16.14,21.28 15.99,21.15 Q15.97,21.13 15.95,21.11 L11.95,16.51 Q11.82,16.36 11.83,16.22 Q11.84,16.08 11.99,15.95 Q12.1,15.85 12.25,15.85 Z M3.45,7.49 L7.45,2.89 Q7.58,2.74 7.72,2.73 Q7.86,2.72 8.01,2.85 Q8.03,2.87 8.05,2.89 L12.05,7.49 Q12.18,7.64 12.17,7.78 Q12.16,7.92 12.01,8.05 Q11.9,8.15 11.75,8.15 L8.75,8.15 L8.75,17.5 L6.75,17.5 L6.75,8.15 L3.75,8.15 Q3.35,8.15 3.35,7.75 Q3.35,7.6 3.45,7.49 Z" />
+ </vector>
