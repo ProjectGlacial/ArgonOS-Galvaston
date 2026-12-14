@@ -1,4 +1,4 @@
-From ce76a586f226cc7ed0b15da3dd0620820d34ffd4 Mon Sep 17 00:00:00 2001
+From 02bf7ea396c37e83bcdc3ec810b8ba557fb49ee3 Mon Sep 17 00:00:00 2001
 From: Mateus Seiboth <mateusseiboth@gmail.com>
 Date: Mon, 14 Dec 2026 08:16:42 -0400
 Subject: [PATCH] audiopolicy: a static float track is never converted to the
@@ -15,10 +15,10 @@ is removed in the policy's reply and again in AudioFlinger.
 Change-Id: I5e7b1c93d2a04f68b9c3e1d7a2f4086b5c9d3e17
 ---
  .../include/media/AudioPolicy.h               | 60 +++++++++++++++++++
- services/audioflinger/AudioFlinger.cpp        | 46 ++++++++++----
+ services/audioflinger/AudioFlinger.cpp        | 49 ++++++++++-----
  .../managerdefault/AudioPolicyManager.cpp     | 16 +++--
  .../managerdefault/AudioPolicyManager.h       |  4 +-
- 4 files changed, 106 insertions(+), 20 deletions(-)
+ 4 files changed, 108 insertions(+), 21 deletions(-)
 
 diff --git a/media/libaudioclient/include/media/AudioPolicy.h b/media/libaudioclient/include/media/AudioPolicy.h
 index 584d291..d8f753d 100644
@@ -99,7 +99,7 @@ index 584d291..d8f753d 100644
  
  #endif  // ANDROID_AUDIO_POLICY_H
 diff --git a/services/audioflinger/AudioFlinger.cpp b/services/audioflinger/AudioFlinger.cpp
-index 839cd4c..7aa30cc 100644
+index 839cd4c..9b735e0 100644
 --- a/services/audioflinger/AudioFlinger.cpp
 +++ b/services/audioflinger/AudioFlinger.cpp
 @@ -41,6 +41,7 @@
@@ -110,7 +110,16 @@ index 839cd4c..7aa30cc 100644
  #include <media/AudioParameter.h>
  #include <media/AudioValidator.h>
  #include <media/IPermissionProvider.h>
-@@ -1090,25 +1091,44 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
+@@ -1056,7 +1057,7 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
+     sp<IAfTrack> track;
+     sp<Client> client;
+     status_t lStatus;
+-    audio_stream_type_t streamType;
++    audio_stream_type_t streamType = AUDIO_STREAM_DEFAULT;
+     audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE;
+     std::vector<audio_io_handle_t> secondaryOutputs;
+     bool isSpatialized = false;
+@@ -1090,25 +1091,45 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
      if (input.selectedDeviceId != AUDIO_PORT_HANDLE_NONE) {
          selectedDeviceIds.push_back(input.selectedDeviceId);
      }
@@ -121,6 +130,7 @@ index 839cd4c..7aa30cc 100644
 +    // pc (#317): the first time, a static float track is marked after the tags it has. If they left
 +    // no room for it, the policy changes the format and the call is made again with the mark in
 +    // their place: a static track must never be converted, AudioTrack cannot do it.
++    lStatus = NO_INIT;
 +    for (int attempt = 0; attempt < 2; attempt++) {
 +        if (input.sharedBuffer != nullptr && requestedFormat == AUDIO_FORMAT_PCM_FLOAT) {
 +            mark_static_track(&localAttr, attempt > 0 /*force*/);
@@ -247,6 +257,3 @@ index 6c2639e..57cd8a8 100644
  
          void updateSystemBitPerfectInfo(const sp<DeviceDescriptor>& device,
                                          const audio_attributes_t& attr, uid_t uid,
--- 
-2.56.1
-
