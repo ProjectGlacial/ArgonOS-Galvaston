@@ -22,7 +22,7 @@
  * converter whose digital output stays disabled until the PCM's "IEC958 Playback Switch" is on: the HAL
  * opens the PCM and the frames advance, but the converter sends no audio to the display (on Linux alsactl
  * or the sound server turns the switch on). There is one switch for each display PCM, and every one goes on.
- * A Bay Trail or Cherry Trail SST card (#328) also gets the DSP's route switches and the ES8316's levels.
+ * A Bay Trail or Cherry Trail SST card (#328) also gets the DSP's route switches and the levels of its ES8316 or NAU88L24.
  * "pc-mixer CARD digital" sets only those switches, for the cards that have no analog output.
  */
 #include <stdio.h>
@@ -263,6 +263,23 @@ static const struct { const char *name; int value; } ES8316_LEVELS[] = {
 	{ "Right Headphone Mixer Right DAC Switch", 1 },
 };
 
+/*
+ * The NAU88L24 of the Cherry Trail boards (chtnau8824, #294: a Mobile Demand Flex10A) starts with its
+ * speaker mixer muted and the Ext Spk switch off. alsa-ucm-conf, ucm2/codecs/nau8824 and
+ * Intel/chtnau8824/HiFi.conf.
+ */
+static const struct { const char *name; int value; } NAU8824_LEVELS[] = {
+	{ "DACL Channel Source", 0 }, { "DACR Channel Source", 1 },
+	{ "Speaker Left DACL Volume", 1 }, { "Speaker Left DACR Volume", 0 },
+	{ "Speaker Right DACL Volume", 0 }, { "Speaker Right DACR Volume", 1 },
+	{ "Ext Spk Switch", 1 }, { "Headphone Switch", 1 },
+	{ "DMIC1 Enable Switch", 0 }, { "DMIC2 Enable Switch", 0 },
+	{ "DMIC3 Enable Switch", 0 }, { "DMIC4 Enable Switch", 0 },
+	{ "MIC1 Volume", 14 }, { "MIC2 Volume", 14 },
+	{ "ADC CH0 Select", 0 }, { "ADC CH1 Select", 0 },
+	{ "Int Mic Switch", 1 }, { "Left ADC MIC Switch", 1 }, { "Right ADC MIC Switch", 1 },
+};
+
 static int has_sst(struct mixer *mixer)
 {
 	for (unsigned i = 0; i < mixer_get_num_ctls(mixer); i++) {
@@ -288,6 +305,9 @@ static void set_sst(struct mixer *mixer)
 		for (size_t j = 0; j < sizeof ES8316_LEVELS / sizeof *ES8316_LEVELS; j++)
 			if (!strcmp(name, ES8316_LEVELS[j].name))
 				set_value(ctl, name, ES8316_LEVELS[j].value);
+		for (size_t j = 0; j < sizeof NAU8824_LEVELS / sizeof *NAU8824_LEVELS; j++)
+			if (!strcmp(name, NAU8824_LEVELS[j].name))
+				set_value(ctl, name, NAU8824_LEVELS[j].value);
 	}
 }
 
