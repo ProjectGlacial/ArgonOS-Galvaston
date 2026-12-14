@@ -1,0 +1,889 @@
+From: LineageOS for PCs (issues #323, #326)
+Subject: [PATCH] PM: wakeup_reason: the wakeup reasons Android reads
+
+Laptops wake from S3 a few seconds after they go to sleep (#323, #326) and
+nothing says which wake source did it. Android's suspend service reads the
+reason of every resume from /sys/kernel/wakeup_reasons/last_resume_reason
+and the time spent asleep from last_suspend_time; only the Android Common
+Kernel has them, so on this kernel system_suspend logs "failed to read
+wakeup reasons: Bad file descriptor" and batterystats shows no wakeup
+reason.
+
+kernel/power/wakeup_reason.c and include/linux/wakeup_reason.h come from
+the Android Common Kernel (kernel/common android16-6.12, commit
+dca631dfc8e7), with the hooks it has:
+
+ - drivers/base/power/wakeup.c: the wakeup IRQ (pm_system_irq_wakeup) and
+   the wakeup sources that abort a suspend (pm_wakeup_pending),
+ - drivers/base/power/main.c: a device that fails to prepare or suspend
+   (normal, late and noirq),
+ - kernel/power/suspend.c: tasks that refuse to freeze, devices that fail
+   to suspend, non-boot CPUs that fail to go offline, and a spurious
+   suspend-to-idle wakeup that goes back to sleep is not the reason,
+ - kernel/irq/chip.c: a wakeup IRQ that is also IRQF_NO_SUSPEND.
+
+Left out: the late/noirq abort lines of suspend_enter() (suspend_stats is
+private to kernel/power/main.c now; drivers/base/power/main.c already
+names the device) and the per-IRQ wakeup names ACK keeps in wakeup.c.
+An abort or non-IRQ reason is recorded only between PM_SUSPEND_PREPARE and
+PM_POST_SUSPEND, so a misconfigured IRQ that fires while the system runs
+cannot replace the reason of the last resume.
+
+On a PC an alarm of the RTC or the power button wakes the system from S3
+through an ACPI fixed event, not through an interrupt the PM core sees, so
+acpi_suspend_enter() names them: "-1 acpi_rtc_alarm" and
+"-1 acpi_power_button".
+
+The files read, as system_suspend parses them:
+
+  last_resume_reason  "<irq> <name>" per line, "Abort: <reason>" or
+                      "-1 <reason>"
+  last_suspend_time   "<suspend/resume overhead s> <time asleep s>"
+
+CONFIG_PM_WAKEUP_REASONS turns it on (ACK builds it with CONFIG_SUSPEND).
+---
+ drivers/acpi/sleep.c          |  21 ++
+ drivers/base/power/main.c     |  11 +
+ drivers/base/power/wakeup.c   |  44 +++-
+ include/linux/wakeup_reason.h |  39 +++
+ kernel/irq/chip.c             |  19 +-
+ kernel/power/Kconfig          |  13 +
+ kernel/power/Makefile         |   1 +
+ kernel/power/suspend.c        |  11 +-
+ kernel/power/wakeup_reason.c  | 482 ++++++++++++++++++++++++++++++++++
+ 9 files changed, 638 insertions(+), 3 deletions(-)
+ create mode 100644 include/linux/wakeup_reason.h
+ create mode 100644 kernel/power/wakeup_reason.c
+
+diff --git a/drivers/acpi/sleep.c b/drivers/acpi/sleep.c
+index 132a9df98..df0492192 100644
+--- a/drivers/acpi/sleep.c
++++ b/drivers/acpi/sleep.c
+@@ -20,6 +20,7 @@
+ #include <linux/acpi.h>
+ #include <linux/module.h>
+ #include <linux/syscore_ops.h>
++#include <linux/wakeup_reason.h>
+ #include <asm/io.h>
+ #include <trace/events/power.h>
+ 
+@@ -587,6 +588,24 @@ static int acpi_suspend_begin(suspend_state_t pm_state)
+ 	return 0;
+ }
+ 
++/*
++ * An alarm of the RTC wakes the PC from S3 through the RTC fixed event, not
++ * through an interrupt the PM core sees: name it in
++ * /sys/kernel/wakeup_reasons/last_resume_reason. The event handler of
++ * rtc-cmos clears the status later in the resume.
++ */
++static void acpi_s3_log_rtc_wakeup(void)
++{
++	acpi_event_status rtc_status = 0;
++
++	if (acpi_gbl_FADT.flags & ACPI_FADT_FIXED_RTC)
++		return;
++
++	if (ACPI_SUCCESS(acpi_get_event_status(ACPI_EVENT_RTC, &rtc_status)) &&
++	    (rtc_status & ACPI_EVENT_FLAG_STATUS_SET))
++		log_abnormal_wakeup_reason("acpi_rtc_alarm");
++}
++
+ /**
+  *	acpi_suspend_enter - Actually enter a sleep state.
+  *	@pm_state: ignored
+@@ -644,7 +663,9 @@ static int acpi_suspend_enter(suspend_state_t pm_state)
+ 			acpi_clear_event(ACPI_EVENT_POWER_BUTTON);
+ 			/* Flag for later */
+ 			pwr_btn_event_pending = true;
++			log_abnormal_wakeup_reason("acpi_power_button");
+ 		}
++		acpi_s3_log_rtc_wakeup();
+ 	}
+ 
+ 	/*
+diff --git a/drivers/base/power/main.c b/drivers/base/power/main.c
+index 4ed2e9b7e..01c640815 100644
+--- a/drivers/base/power/main.c
++++ b/drivers/base/power/main.c
+@@ -37,6 +37,7 @@
+ #include <linux/thermal.h>
+ #include <linux/timer.h>
+ #include <linux/nmi.h>
++#include <linux/wakeup_reason.h>
+ 
+ #include "../base.h"
+ #include "power.h"
+@@ -1534,6 +1535,8 @@ static void device_suspend_noirq(struct device *dev, pm_message_t state, bool as
+ 	error = dpm_run_callback(callback, dev, state, info);
+ 	if (error) {
+ 		WRITE_ONCE(async_error, error);
++		log_suspend_abort_reason("Device %s failed to %s noirq: error %d",
++					 dev_name(dev), pm_verb(state.event), error);
+ 		dpm_save_failed_dev(dev_name(dev));
+ 		pm_dev_err(dev, state, async ? " async noirq" : " noirq", error);
+ 		goto Complete;
+@@ -1744,6 +1747,8 @@ static void device_suspend_late(struct device *dev, pm_message_t state, bool asy
+ 	error = dpm_run_callback(callback, dev, state, info);
+ 	if (error) {
+ 		WRITE_ONCE(async_error, error);
++		log_suspend_abort_reason("Device %s failed to %s late: error %d",
++					 dev_name(dev), pm_verb(state.event), error);
+ 		dpm_save_failed_dev(dev_name(dev));
+ 		pm_dev_err(dev, state, async ? " async late" : " late", error);
+ 		pm_runtime_enable(dev);
+@@ -2032,6 +2037,9 @@ static void device_suspend(struct device *dev, pm_message_t state, bool async)
+ 
+ 		dpm_propagate_wakeup_to_parent(dev);
+ 		dpm_clear_superiors_direct_complete(dev);
++	} else {
++		log_suspend_abort_reason("Device %s failed to %s: error %d",
++					 dev_name(dev), pm_verb(state.event), error);
+ 	}
+ 
+ 	device_unlock(dev);
+@@ -2312,6 +2320,9 @@ int dpm_prepare(pm_message_t state)
+ 		} else {
+ 			dev_info(dev, "not prepared for power transition: code %d\n",
+ 				 error);
++			log_suspend_abort_reason(
++				"Device %s not prepared for power transition: code %d",
++				dev_name(dev), error);
+ 		}
+ 
+ 		mutex_unlock(&dpm_list_mtx);
+diff --git a/drivers/base/power/wakeup.c b/drivers/base/power/wakeup.c
+index 1ab011dbf..0a5bcec07 100644
+--- a/drivers/base/power/wakeup.c
++++ b/drivers/base/power/wakeup.c
+@@ -15,6 +15,7 @@
+ #include <linux/seq_file.h>
+ #include <linux/debugfs.h>
+ #include <linux/pm_wakeirq.h>
++#include <linux/wakeup_reason.h>
+ #include <trace/events/power.h>
+ 
+ #include "power.h"
+@@ -860,6 +861,44 @@ void pm_print_active_wakeup_sources(void)
+ }
+ EXPORT_SYMBOL_GPL(pm_print_active_wakeup_sources);
+ 
++/*
++ * The wakeup sources that make the suspend abort, as the reason of the abort
++ * in /sys/kernel/wakeup_reasons/last_resume_reason.
++ */
++static void pm_log_active_wakeup_sources(void)
++{
++	char reason[MAX_SUSPEND_ABORT_LEN] = "";
++	struct wakeup_source *ws, *last_active_ws = NULL;
++	int srcuidx, len = 0;
++	bool active = false;
++
++	if (!IS_ENABLED(CONFIG_PM_WAKEUP_REASONS))
++		return;
++
++	srcuidx = srcu_read_lock(&wakeup_srcu);
++	list_for_each_entry_rcu_locked(ws, &wakeup_sources, entry) {
++		if (ws->active && len < sizeof(reason)) {
++			if (!active)
++				len += scnprintf(reason, sizeof(reason),
++						 "Pending Wakeup Sources: ");
++			len += scnprintf(reason + len, sizeof(reason) - len,
++					 "%s ", ws->name);
++			active = true;
++		} else if (!active &&
++			   (!last_active_ws ||
++			    ktime_to_ns(ws->last_time) >
++			    ktime_to_ns(last_active_ws->last_time))) {
++			last_active_ws = ws;
++		}
++	}
++	if (!active && last_active_ws)
++		scnprintf(reason, sizeof(reason), "Last active Wakeup Source: %s",
++			  last_active_ws->name);
++	srcu_read_unlock(&wakeup_srcu, srcuidx);
++
++	log_suspend_abort_reason("%s", reason);
++}
++
+ /**
+  * pm_wakeup_pending - Check if power transition in progress should be aborted.
+  *
+@@ -886,6 +925,7 @@ bool pm_wakeup_pending(void)
+ 	if (ret) {
+ 		pr_info("PM: Wakeup pending, aborting suspend\n");
+ 		pm_print_active_wakeup_sources();
++		pm_log_active_wakeup_sources();
+ 	}
+ 
+ 	return ret || atomic_read(&pm_abort_suspend) > 0;
+@@ -938,8 +978,10 @@ void pm_system_irq_wakeup(unsigned int irq_number)
+ 
+ 	raw_spin_unlock_irqrestore(&wakeup_irq_lock, flags);
+ 
+-	if (irq_number)
++	if (irq_number) {
++		log_irq_wakeup_reason(irq_number);
+ 		pm_system_wakeup();
++	}
+ }
+ 
+ unsigned int pm_wakeup_irq(void)
+diff --git a/include/linux/wakeup_reason.h b/include/linux/wakeup_reason.h
+new file mode 100644
+index 000000000..2f5a9c376
+--- /dev/null
++++ b/include/linux/wakeup_reason.h
+@@ -0,0 +1,39 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * include/linux/wakeup_reason.h
++ *
++ * Logs the reason which caused the kernel to resume
++ * from the suspend mode.
++ *
++ * Copyright (C) 2014 Google, Inc.
++ * This software is licensed under the terms of the GNU General Public
++ * License version 2, as published by the Free Software Foundation, and
++ * may be copied, distributed, and modified under those terms.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ */
++
++#ifndef _LINUX_WAKEUP_REASON_H
++#define _LINUX_WAKEUP_REASON_H
++
++#define MAX_SUSPEND_ABORT_LEN 256
++#define MAX_WAKEUP_REASON_IRQ_NAME_LEN 64
++
++#ifdef CONFIG_PM_WAKEUP_REASONS
++void log_irq_wakeup_reason(int irq);
++void log_threaded_irq_wakeup_reason(int irq, int parent_irq);
++void log_suspend_abort_reason(const char *fmt, ...);
++void log_abnormal_wakeup_reason(const char *fmt, ...);
++void clear_wakeup_reasons(void);
++#else
++static inline void log_irq_wakeup_reason(int irq) { }
++static inline void log_threaded_irq_wakeup_reason(int irq, int parent_irq) { }
++static inline void log_suspend_abort_reason(const char *fmt, ...) { }
++static inline void log_abnormal_wakeup_reason(const char *fmt, ...) { }
++static inline void clear_wakeup_reasons(void) { }
++#endif
++
++#endif /* _LINUX_WAKEUP_REASON_H */
+diff --git a/kernel/irq/chip.c b/kernel/irq/chip.c
+index de754db41..a6474e11c 100644
+--- a/kernel/irq/chip.c
++++ b/kernel/irq/chip.c
+@@ -16,6 +16,7 @@
+ #include <linux/irqdomain.h>
+ #include <linux/preempt.h>
+ #include <linux/random.h>
++#include <linux/wakeup_reason.h>
+ 
+ #include <trace/events/irq.h>
+ 
+@@ -487,8 +488,24 @@ static bool irq_can_handle_pm(struct irq_desc *desc)
+ 	 * If the interrupt is not in progress and is not an armed
+ 	 * wakeup interrupt, proceed.
+ 	 */
+-	if (!irqd_has_set(irqd, IRQD_IRQ_INPROGRESS | IRQD_WAKEUP_ARMED))
++	if (!irqd_has_set(irqd, IRQD_IRQ_INPROGRESS | IRQD_WAKEUP_ARMED)) {
++#ifdef CONFIG_PM_SLEEP
++		/*
++		 * A wakeup IRQ that is also IRQF_NO_SUSPEND is never armed: it
++		 * runs its handler instead of waking the system up the PM way.
++		 */
++		if (unlikely(desc->no_suspend_depth && irqd_is_wakeup_set(irqd))) {
++			unsigned int irq = irq_desc_get_irq(desc);
++			const char *name = "(unnamed)";
++
++			if (desc->action && desc->action->name)
++				name = desc->action->name;
++
++			log_abnormal_wakeup_reason("misconfigured IRQ %u %s", irq, name);
++		}
++#endif
+ 		return true;
++	}
+ 
+ 	/*
+ 	 * If the interrupt is an armed wakeup source, mark it pending
+diff --git a/kernel/power/Kconfig b/kernel/power/Kconfig
+index 530c89731..fa005dc7e 100644
+--- a/kernel/power/Kconfig
++++ b/kernel/power/Kconfig
+@@ -32,6 +32,19 @@ config SUSPEND_SKIP_SYNC
+ 	  This setting changes the default for the run-tim switch. Say Y
+ 	  to change the default to disable the kernel sys_sync().
+ 
++config PM_WAKEUP_REASONS
++	bool "Android wakeup reasons in /sys/kernel/wakeup_reasons"
++	depends on SUSPEND
++	help
++	  Record why the system left its last sleep: the wakeup IRQs, the
++	  reason a suspend was aborted (a pending wakeup source, a device that
++	  failed to suspend, tasks that refused to freeze) or a wakeup that
++	  came without an IRQ. Android's suspend service reads them from
++	  /sys/kernel/wakeup_reasons/last_resume_reason, and the time spent
++	  suspended from /sys/kernel/wakeup_reasons/last_suspend_time.
++
++	  Port of kernel/power/wakeup_reason.c of the Android Common Kernel.
++
+ config HIBERNATE_CALLBACKS
+ 	bool
+ 
+diff --git a/kernel/power/Makefile b/kernel/power/Makefile
+index 773e27894..b4331ec56 100644
+--- a/kernel/power/Makefile
++++ b/kernel/power/Makefile
+@@ -13,6 +13,7 @@ obj-$(CONFIG_PM)		+= main.o
+ obj-$(CONFIG_VT_CONSOLE_SLEEP)	+= console.o
+ obj-$(CONFIG_FREEZER)		+= process.o
+ obj-$(CONFIG_SUSPEND)		+= suspend.o
++obj-$(CONFIG_PM_WAKEUP_REASONS)	+= wakeup_reason.o
+ obj-$(CONFIG_PM_TEST_SUSPEND)	+= suspend_test.o
+ obj-$(CONFIG_HIBERNATION)	+= hibernate.o snapshot.o swap.o
+ obj-$(CONFIG_HIBERNATION_SNAPSHOT_DEV) += user.o
+diff --git a/kernel/power/suspend.c b/kernel/power/suspend.c
+index 57c442686..e899e31df 100644
+--- a/kernel/power/suspend.c
++++ b/kernel/power/suspend.c
+@@ -31,6 +31,7 @@
+ #include <linux/compiler.h>
+ #include <linux/moduleparam.h>
+ #include <linux/fs.h>
++#include <linux/wakeup_reason.h>
+ 
+ #include "power.h"
+ 
+@@ -151,6 +152,9 @@ static void s2idle_loop(void)
+ 			break;
+ 		}
+ 
++		/* A spurious wakeup goes back to sleep: it is not the reason. */
++		clear_wakeup_reasons();
++
+ 		if (s2idle_ops && s2idle_ops->check)
+ 			s2idle_ops->check();
+ 
+@@ -389,6 +393,7 @@ static int suspend_prepare(suspend_state_t state)
+ 	if (!error)
+ 		return 0;
+ 
++	log_suspend_abort_reason("One or more tasks refusing to freeze");
+ 	dpm_save_failed_step(SUSPEND_FREEZE);
+ 	filesystems_thaw();
+ 	pm_notifier_call_chain(PM_POST_SUSPEND);
+@@ -451,8 +456,10 @@ static int suspend_enter(suspend_state_t state, bool *wakeup)
+ 	}
+ 
+ 	error = pm_sleep_disable_secondary_cpus();
+-	if (error || suspend_test(TEST_CPUS))
++	if (error || suspend_test(TEST_CPUS)) {
++		log_suspend_abort_reason("Disabling non-boot cpus failed");
+ 		goto Enable_cpus;
++	}
+ 
+ 	arch_suspend_disable_irqs();
+ 	BUG_ON(!irqs_disabled());
+@@ -523,6 +530,8 @@ int suspend_devices_and_enter(suspend_state_t state)
+ 	error = dpm_suspend_start(PMSG_SUSPEND);
+ 	if (error) {
+ 		pr_err("Some devices failed to suspend, or early wake event detected\n");
++		log_suspend_abort_reason(
++				"Some devices failed to suspend, or early wake event detected");
+ 		goto Recover_platform;
+ 	}
+ 	suspend_test_finish("suspend devices");
+diff --git a/kernel/power/wakeup_reason.c b/kernel/power/wakeup_reason.c
+new file mode 100644
+index 000000000..9338e0612
+--- /dev/null
++++ b/kernel/power/wakeup_reason.c
+@@ -0,0 +1,482 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * kernel/power/wakeup_reason.c
++ *
++ * Logs the reasons which caused the kernel to resume from
++ * the suspend mode.
++ *
++ * Copyright (C) 2020 Google, Inc.
++ * This software is licensed under the terms of the GNU General Public
++ * License version 2, as published by the Free Software Foundation, and
++ * may be copied, distributed, and modified under those terms.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ */
++
++#include <linux/wakeup_reason.h>
++#include <linux/kernel.h>
++#include <linux/irq.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/kobject.h>
++#include <linux/sysfs.h>
++#include <linux/init.h>
++#include <linux/spinlock.h>
++#include <linux/notifier.h>
++#include <linux/suspend.h>
++#include <linux/slab.h>
++#include <linux/string.h>
++
++/*
++ * struct wakeup_irq_node - stores data and relationships for IRQs logged as
++ * either base or nested wakeup reasons during suspend/resume flow.
++ * @siblings - for membership on leaf or parent IRQ lists
++ * @irq      - the IRQ number
++ * @irq_name - the name associated with the IRQ, or a default if none
++ */
++struct wakeup_irq_node {
++	struct list_head siblings;
++	int irq;
++	const char *irq_name;
++};
++
++enum wakeup_reason_flag {
++	RESUME_NONE = 0,
++	RESUME_IRQ,
++	RESUME_ABORT,
++	RESUME_ABNORMAL,
++};
++
++static DEFINE_SPINLOCK(wakeup_reason_lock);
++
++static LIST_HEAD(leaf_irqs);   /* kept in ascending IRQ sorted order */
++static LIST_HEAD(parent_irqs); /* unordered */
++
++static struct kmem_cache *wakeup_irq_nodes_cache;
++
++static const char *default_irq_name = "(unnamed)";
++
++static struct kobject *kobj;
++
++static bool capture_reasons;
++static int wakeup_reason;
++static char non_irq_wake_reason[MAX_SUSPEND_ABORT_LEN];
++
++static ktime_t last_monotime; /* monotonic time before last suspend */
++static ktime_t curr_monotime; /* monotonic time after last suspend */
++static ktime_t last_stime; /* monotonic boottime offset before last suspend */
++static ktime_t curr_stime; /* monotonic boottime offset after last suspend */
++
++static void init_node(struct wakeup_irq_node *p, int irq)
++{
++	struct irq_desc *desc;
++
++	INIT_LIST_HEAD(&p->siblings);
++
++	p->irq = irq;
++	desc = irq_to_desc(irq);
++	if (desc && desc->action && desc->action->name)
++		p->irq_name = desc->action->name;
++	else
++		p->irq_name = default_irq_name;
++}
++
++static struct wakeup_irq_node *create_node(int irq)
++{
++	struct wakeup_irq_node *result;
++
++	result = kmem_cache_alloc(wakeup_irq_nodes_cache, GFP_ATOMIC);
++	if (unlikely(!result))
++		pr_warn("Failed to log wakeup IRQ %d\n", irq);
++	else
++		init_node(result, irq);
++
++	return result;
++}
++
++static void delete_list(struct list_head *head)
++{
++	struct wakeup_irq_node *n;
++
++	while (!list_empty(head)) {
++		n = list_first_entry(head, struct wakeup_irq_node, siblings);
++		list_del(&n->siblings);
++		kmem_cache_free(wakeup_irq_nodes_cache, n);
++	}
++}
++
++static bool add_sibling_node_sorted(struct list_head *head, int irq)
++{
++	struct wakeup_irq_node *n = NULL;
++	struct list_head *predecessor = head;
++
++	if (unlikely(WARN_ON(!head)))
++		return false;
++
++	if (!list_empty(head))
++		list_for_each_entry(n, head, siblings) {
++			if (n->irq < irq)
++				predecessor = &n->siblings;
++			else if (n->irq == irq)
++				return true;
++			else
++				break;
++		}
++
++	n = create_node(irq);
++	if (n) {
++		list_add(&n->siblings, predecessor);
++		return true;
++	}
++
++	return false;
++}
++
++static struct wakeup_irq_node *find_node_in_list(struct list_head *head,
++						 int irq)
++{
++	struct wakeup_irq_node *n;
++
++	if (unlikely(WARN_ON(!head)))
++		return NULL;
++
++	list_for_each_entry(n, head, siblings)
++		if (n->irq == irq)
++			return n;
++
++	return NULL;
++}
++
++void log_irq_wakeup_reason(int irq)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&wakeup_reason_lock, flags);
++	if (wakeup_reason == RESUME_ABNORMAL || wakeup_reason == RESUME_ABORT) {
++		spin_unlock_irqrestore(&wakeup_reason_lock, flags);
++		return;
++	}
++
++	if (!capture_reasons) {
++		spin_unlock_irqrestore(&wakeup_reason_lock, flags);
++		return;
++	}
++
++	if (find_node_in_list(&parent_irqs, irq) == NULL)
++		add_sibling_node_sorted(&leaf_irqs, irq);
++
++	wakeup_reason = RESUME_IRQ;
++	spin_unlock_irqrestore(&wakeup_reason_lock, flags);
++}
++
++void log_threaded_irq_wakeup_reason(int irq, int parent_irq)
++{
++	struct wakeup_irq_node *parent;
++	unsigned long flags;
++
++	/*
++	 * Intentionally unsynchronized.  Calls that come in after we have
++	 * resumed should have a fast exit path since there's no work to be
++	 * done, any any coherence issue that could cause a wrong value here is
++	 * both highly improbable - given the set/clear timing - and very low
++	 * impact (parent IRQ gets logged instead of the specific child).
++	 */
++	if (!capture_reasons)
++		return;
++
++	spin_lock_irqsave(&wakeup_reason_lock, flags);
++
++	if (wakeup_reason == RESUME_ABNORMAL || wakeup_reason == RESUME_ABORT) {
++		spin_unlock_irqrestore(&wakeup_reason_lock, flags);
++		return;
++	}
++
++	if (!capture_reasons || (find_node_in_list(&leaf_irqs, irq) != NULL)) {
++		spin_unlock_irqrestore(&wakeup_reason_lock, flags);
++		return;
++	}
++
++	parent = find_node_in_list(&parent_irqs, parent_irq);
++	if (parent != NULL)
++		add_sibling_node_sorted(&leaf_irqs, irq);
++	else {
++		parent = find_node_in_list(&leaf_irqs, parent_irq);
++		if (parent != NULL) {
++			list_del_init(&parent->siblings);
++			list_add_tail(&parent->siblings, &parent_irqs);
++			add_sibling_node_sorted(&leaf_irqs, irq);
++		}
++	}
++
++	spin_unlock_irqrestore(&wakeup_reason_lock, flags);
++}
++EXPORT_SYMBOL_GPL(log_threaded_irq_wakeup_reason);
++
++static void __log_abort_or_abnormal_wake(bool abort, const char *fmt,
++					 va_list args)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&wakeup_reason_lock, flags);
++
++	/*
++	 * Only between PM_SUSPEND_PREPARE and PM_POST_SUSPEND: a misconfigured
++	 * IRQ that fires while the system is running must not replace the
++	 * reason of the last resume.
++	 */
++	if (!capture_reasons) {
++		spin_unlock_irqrestore(&wakeup_reason_lock, flags);
++		return;
++	}
++
++	/* Suspend abort or abnormal wake reason has already been logged. */
++	if (wakeup_reason != RESUME_NONE) {
++		spin_unlock_irqrestore(&wakeup_reason_lock, flags);
++		return;
++	}
++
++	if (abort)
++		wakeup_reason = RESUME_ABORT;
++	else
++		wakeup_reason = RESUME_ABNORMAL;
++
++	vsnprintf(non_irq_wake_reason, MAX_SUSPEND_ABORT_LEN, fmt, args);
++
++	spin_unlock_irqrestore(&wakeup_reason_lock, flags);
++}
++
++void log_suspend_abort_reason(const char *fmt, ...)
++{
++	va_list args;
++
++	va_start(args, fmt);
++	__log_abort_or_abnormal_wake(true, fmt, args);
++	va_end(args);
++}
++EXPORT_SYMBOL_GPL(log_suspend_abort_reason);
++
++void log_abnormal_wakeup_reason(const char *fmt, ...)
++{
++	va_list args;
++
++	va_start(args, fmt);
++	__log_abort_or_abnormal_wake(false, fmt, args);
++	va_end(args);
++}
++EXPORT_SYMBOL_GPL(log_abnormal_wakeup_reason);
++
++void clear_wakeup_reasons(void)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&wakeup_reason_lock, flags);
++
++	delete_list(&leaf_irqs);
++	delete_list(&parent_irqs);
++	wakeup_reason = RESUME_NONE;
++	capture_reasons = true;
++
++	spin_unlock_irqrestore(&wakeup_reason_lock, flags);
++}
++
++static void print_wakeup_sources(void)
++{
++	struct wakeup_irq_node *n;
++	unsigned long flags;
++	int reason;
++	char non_irq_buf[MAX_SUSPEND_ABORT_LEN];
++	struct {
++		int irq;
++		char irq_name[MAX_WAKEUP_REASON_IRQ_NAME_LEN];
++	} irqs[8];
++	int count = 0;
++	bool truncated = false;
++	int i;
++
++	spin_lock_irqsave(&wakeup_reason_lock, flags);
++
++	capture_reasons = false;
++	reason = wakeup_reason;
++
++	if (reason == RESUME_ABORT || reason == RESUME_ABNORMAL) {
++		strscpy(non_irq_buf, non_irq_wake_reason, sizeof(non_irq_buf));
++	} else if (reason == RESUME_IRQ) {
++		list_for_each_entry(n, &leaf_irqs, siblings) {
++			if (count < ARRAY_SIZE(irqs)) {
++				irqs[count].irq = n->irq;
++				strscpy(irqs[count].irq_name, n->irq_name,
++					sizeof(irqs[count].irq_name));
++				count++;
++			} else {
++				truncated = true;
++			}
++		}
++	}
++
++	spin_unlock_irqrestore(&wakeup_reason_lock, flags);
++
++	if (truncated)
++		pr_warn_once("Truncated wakeup IRQ list (exceeded %zu)\n",
++			     ARRAY_SIZE(irqs));
++
++	if (reason == RESUME_ABORT) {
++		pr_info("Abort: %s\n", non_irq_buf);
++	} else if (reason == RESUME_IRQ && count > 0) {
++		for (i = 0; i < count; i++)
++			pr_info("Resume caused by IRQ %d, %s\n", irqs[i].irq,
++				irqs[i].irq_name);
++	} else if (reason == RESUME_ABNORMAL) {
++		pr_info("Resume caused by %s\n", non_irq_buf);
++	} else {
++		pr_info("Resume cause unknown\n");
++	}
++}
++
++static ssize_t last_resume_reason_show(struct kobject *kobj,
++				       struct kobj_attribute *attr, char *buf)
++{
++	ssize_t buf_offset = 0;
++	struct wakeup_irq_node *n;
++	unsigned long flags;
++
++	spin_lock_irqsave(&wakeup_reason_lock, flags);
++
++	if (wakeup_reason == RESUME_ABORT) {
++		buf_offset = scnprintf(buf, PAGE_SIZE, "Abort: %s",
++				       non_irq_wake_reason);
++		spin_unlock_irqrestore(&wakeup_reason_lock, flags);
++		return buf_offset;
++	}
++
++	if (wakeup_reason == RESUME_IRQ && !list_empty(&leaf_irqs))
++		list_for_each_entry(n, &leaf_irqs, siblings)
++			buf_offset += scnprintf(buf + buf_offset,
++						PAGE_SIZE - buf_offset,
++						"%d %s\n", n->irq, n->irq_name);
++	else if (wakeup_reason == RESUME_ABNORMAL)
++		buf_offset = scnprintf(buf, PAGE_SIZE, "-1 %s",
++				       non_irq_wake_reason);
++
++	spin_unlock_irqrestore(&wakeup_reason_lock, flags);
++
++	return buf_offset;
++}
++
++static ssize_t last_suspend_time_show(struct kobject *kobj,
++			struct kobj_attribute *attr, char *buf)
++{
++	struct timespec64 sleep_time;
++	struct timespec64 total_time;
++	struct timespec64 suspend_resume_time;
++
++	/*
++	 * total_time is calculated from monotonic bootoffsets because
++	 * unlike CLOCK_MONOTONIC it include the time spent in suspend state.
++	 */
++	total_time = ktime_to_timespec64(ktime_sub(curr_stime, last_stime));
++
++	/*
++	 * suspend_resume_time is calculated as monotonic (CLOCK_MONOTONIC)
++	 * time interval before entering suspend and post suspend.
++	 */
++	suspend_resume_time =
++		ktime_to_timespec64(ktime_sub(curr_monotime, last_monotime));
++
++	/* sleep_time = total_time - suspend_resume_time */
++	sleep_time = timespec64_sub(total_time, suspend_resume_time);
++
++	/* Prevent negative durations caused by mismatched clock interval races. */
++	if (suspend_resume_time.tv_sec < 0)
++		suspend_resume_time = ns_to_timespec64(0);
++	if (sleep_time.tv_sec < 0)
++		sleep_time = ns_to_timespec64(0);
++
++	/* Export suspend_resume_time and sleep_time in pair here. */
++	return sprintf(buf, "%lld.%09ld %lld.%09ld\n",
++		       (long long)suspend_resume_time.tv_sec,
++		       suspend_resume_time.tv_nsec,
++		       (long long)sleep_time.tv_sec,
++		       sleep_time.tv_nsec);
++}
++
++static struct kobj_attribute resume_reason = __ATTR_RO(last_resume_reason);
++static struct kobj_attribute suspend_time = __ATTR_RO(last_suspend_time);
++
++static struct attribute *attrs[] = {
++	&resume_reason.attr,
++	&suspend_time.attr,
++	NULL,
++};
++static struct attribute_group attr_group = {
++	.attrs = attrs,
++};
++
++/* Detects a suspend and clears all the previous wake up reasons*/
++static int wakeup_reason_pm_event(struct notifier_block *notifier,
++		unsigned long pm_event, void *unused)
++{
++	switch (pm_event) {
++	case PM_SUSPEND_PREPARE:
++		/* monotonic time since boot */
++		last_monotime = ktime_get();
++		/* monotonic time since boot including the time spent in suspend */
++		last_stime = ktime_get_boottime();
++		clear_wakeup_reasons();
++		break;
++	case PM_POST_SUSPEND:
++		/* monotonic time since boot */
++		curr_monotime = ktime_get();
++		/* monotonic time since boot including the time spent in suspend */
++		curr_stime = ktime_get_boottime();
++		print_wakeup_sources();
++		break;
++	default:
++		break;
++	}
++	return NOTIFY_DONE;
++}
++
++static struct notifier_block wakeup_reason_pm_notifier_block = {
++	.notifier_call = wakeup_reason_pm_event,
++};
++
++static int __init wakeup_reason_init(void)
++{
++	if (register_pm_notifier(&wakeup_reason_pm_notifier_block)) {
++		pr_warn("[%s] failed to register PM notifier\n", __func__);
++		goto fail;
++	}
++
++	kobj = kobject_create_and_add("wakeup_reasons", kernel_kobj);
++	if (!kobj) {
++		pr_warn("[%s] failed to create a sysfs kobject\n", __func__);
++		goto fail_unregister_pm_notifier;
++	}
++
++	if (sysfs_create_group(kobj, &attr_group)) {
++		pr_warn("[%s] failed to create a sysfs group\n", __func__);
++		goto fail_kobject_put;
++	}
++
++	wakeup_irq_nodes_cache =
++		kmem_cache_create("wakeup_irq_node_cache",
++				  sizeof(struct wakeup_irq_node), 0, 0, NULL);
++	if (!wakeup_irq_nodes_cache)
++		goto fail_remove_group;
++
++	return 0;
++
++fail_remove_group:
++	sysfs_remove_group(kobj, &attr_group);
++fail_kobject_put:
++	kobject_put(kobj);
++fail_unregister_pm_notifier:
++	unregister_pm_notifier(&wakeup_reason_pm_notifier_block);
++fail:
++	return 1;
++}
++
++late_initcall(wakeup_reason_init);

@@ -861,6 +861,11 @@ suspend (`usbhid 1-7:1.3: suspend error -5`) and the Surface Go 2 woke up by its
 `kernel/patches/0036-*` drops what is left in that queue for `045e:096f` and `045e:09b5` instead of waiting (#238, #270).
 `kernel/patches/0037-*` makes the kernel log which wakeup source aborted a sleep (`PM: Wakeup pending, aborting suspend`
 and `PM: active wakeup source: ...`), the line `woken by no device` never gave.
+`kernel/patches/0051-*` (Android Common Kernel's `wakeup_reason`, on with `kernel/config.d/wakeup-reasons.config`) gives
+Android's suspend service `/sys/kernel/wakeup_reasons/`: `last_resume_reason` names what ended the last sleep (`<irq> <name>`
+for a wakeup IRQ, `-1 acpi_rtc_alarm` or `-1 acpi_power_button` for an S3 wake through an ACPI fixed event,
+`Abort: Pending Wakeup Sources: ...` or `Abort: Device ... failed to suspend` for a sleep cut short) and `last_suspend_time`
+how long it slept. batterystats and `dumpsys suspend_control_internal` show them (#323, #326).
 
 ## Hardware support
 
