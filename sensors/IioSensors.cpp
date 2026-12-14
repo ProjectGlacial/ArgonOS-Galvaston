@@ -356,9 +356,12 @@ std::shared_ptr<Sensor> makeAccelerometer(const std::string& dir, const std::str
     auto y = findChannel(dir, "accel", "y");
     auto z = findChannel(dir, "accel", "z");
     if (!x || !y || !z) return nullptr;
+    Matrix mount = readMountMatrix(dir, "accel");
+    ALOGI("%s (%s): accelerometer mount matrix [%g %g %g; %g %g %g; %g %g %g]", dir.c_str(),
+          name.c_str(), mount[0], mount[1], mount[2], mount[3], mount[4], mount[5], mount[6],
+          mount[7], mount[8]);
     return std::make_shared<IioAccelerometer>(nextHandle(), callback, name,
-                                              std::array<Channel, 3>{*x, *y, *z},
-                                              readMountMatrix(dir, "accel"), dir);
+                                              std::array<Channel, 3>{*x, *y, *z}, mount, dir);
 }
 
 std::shared_ptr<Sensor> makeLight(const std::string& dir, const std::string& name,
