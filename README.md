@@ -914,6 +914,7 @@ and `PM: active wakeup source: ...`), the line `woken by no device` never gave.
   Apple trackpads (`bcm5974`, #140) reported no position resolution, so libgestures assumed 32 units/mm and
   saw the pad three times too large: two finger scroll and two finger tap never fired.
   `kernel/patches/0018` sets 94 x 92 units/mm (libinput's values for these pads).
+- **Huawei MateBook 2016 HZ-W19**: tested on 20261204-2053. Sound, Wi-Fi on 5 GHz, Bluetooth, sensors, suspend and battery work. The volume rocker needs `intel_hid enable_5_button_array=Y`, not set by default yet. The GalaxyCore GC5024 camera and the FPC fingerprint reader have no driver.
 - **Lenovo Legion Go 2 controller** (#236, 17ef:61eb in XInput mode): `xpad` reports it as "Generic X-Box pad",
   with the right stick on `ABS_RX`/`ABS_RY` and the triggers on `ABS_Z`/`ABS_RZ`. Android's `Generic.kl` reads
   `ABS_Z`/`ABS_RZ` as the right stick, so the triggers moved the right stick.
@@ -1236,7 +1237,7 @@ and `PM: active wakeup source: ...`), the line `woken by no device` never gave.
 
 ### Tested devices
 
-What people reported on real PCs up to 2026-12-12, with releases up to 20261211-1911. The newest report of
+What people reported on real PCs up to 2026-12-14, with releases up to 20261211-1911. The newest report of
 each device counts.
 
 ✅ works, confirmed on that device | ⚠️ works in part, see the notes | 🔧 a fix was made, not confirmed on that
@@ -1247,6 +1248,7 @@ device yet (it may only be in the next ISO) | ❌ does not work | n/a the PC has
 | Dell Inspiron N5110 (i5-2430M, HD 3000 + GT 525M) | ⚠️ | ✅ | · | ❌ | 🔧 | · | · | · | · | ⚠️ | · | · | · | · | [#1](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/1) |
 | Dell Latitude 7490 (i7-8650U, UHD 620) | ✅ | ✅ | ✅ | · | · | ✅ | · | · | · | · | · | ⚠️ | · | · | [#3](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/3), [#4](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/4), [#5](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/5) |
 | Dell Latitude 3380 (i5-7200U, UHD 620, Qualcomm QCA9377 Wi-Fi and Bluetooth) | ✅ | ✅ | · | ✅ | 🔧 | 🔧 | ✅ | ✅ | n/a | ✅ | n/a | ✅ | ✅ | ✅ | [#146](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/146) |
+| Dell Latitude E5250 (i7-5600U, HD 5500, Ethernet) | ✅ | ✅ | · | ⚠️ | ✅ | · | · | · | · | · | · | · | · | · | [#332](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/332) |
 | Dell Vostro 3420 (i5-1235U, MX550) | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ | 🔧 | · | ✅ | · | ✅ | ✅ | ✅ | [#27](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/27) |
 | Dell Latitude 7420 and 7440 (Snapdragon X20 LTE, DW5829e) | ✅ | · | · | · | · | · | · | · | · | · | · | · | · | · | [#94](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/94) |
 | Dell laptop with Cirrus CS8409 audio (Intel 12th gen) | ✅ | ✅ | · | · | · | · | 🔧 | ✅ | · | · | · | · | · | · | [#72](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/72) |
@@ -1257,6 +1259,7 @@ device yet (it may only be in the next ISO) | ❌ does not work | n/a the PC has
 | HP Chromebook x360 11 G2 EE (Celeron N4000, UHD 600) | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | ⚠️ | · | ✅ | ✅ | · | [#84](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/84) |
 | HP Pavilion x360 14-dh0 (UHD 620) | ✅ | ✅ | · | · | · | · | · | · | · | · | · | · | · | · | [#80](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/80) |
 | HP EliteDesk 800 G2 TWR desktop (i5-6500, HD 530, Ethernet) | ✅ | ✅ | · | · | · | ✅ | · | · | n/a | · | n/a | · | n/a | · | [#221](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/221) |
+| Huawei MateBook 2016 HZ-W19 (m5-6Y54, HD 515, ALC298, Broadcom BCM4356) | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | ❌ | · | ✅ | ✅ | ✅ | ✅ | · | [#322](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/322) |
 | Lenovo IdeaPad (Ryzen 7 5700U) | ✅ | ✅ | 🔧 | ✅ | ✅ | · | · | ❌ | · | · | · | · | · | · | · |
 | Lenovo E73z (4th gen Core i5) | ✅ | ✅ | · | ✅ | ✅ | · | · | ❌ | · | · | · | · | · | · | [#9](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/9) |
 | Lenovo ThinkPad E15 Gen 4 (Intel) | ✅ | ✅ | · | ❌ | · | · | · | · | · | · | · | · | · | · | [#2](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/2) |
@@ -1292,6 +1295,7 @@ Notes:
   connect (the profiles are in the next ISO). The ALPS touchpad is shaky. USB tethering works.
 - **Dell Latitude 7490**: sleeps from the lid and the power button with the SD card reader disabled in the
   firmware setup; with it on, the reader wakes the PC.
+- **Dell Latitude E5250**: boots with UEFI; Ethernet, Bluetooth and the display work. Wi-Fi connects but is slow.
 - **Dell Latitude 7420 and 7440**: their LTE modules (DW5829e, Snapdragon X20) also carry GPS/GNSS, which Android
   does not see; logs asked for.
 - **Dell laptop with Cirrus CS8409 audio**: on 20261202-1919 the camera records video (a crash fixed there) and the
