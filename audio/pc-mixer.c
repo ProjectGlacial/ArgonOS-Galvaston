@@ -26,6 +26,7 @@
  * "pc-mixer CARD digital" sets only those switches, for the cards that have no analog output.
  */
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 #include <tinyalsa/asoundlib.h>
@@ -34,11 +35,47 @@ static const char *const OUTPUTS[] = { "Master", "Speaker", "Headphone", "PCM", 
 static const char *const CAPTURES[] = { "", "Mic ", "Internal Mic ", "Headset Mic " };
 
 static int touched;
+static int hda_card;
 
-static void set_value(struct mixer_ctl *ctl, const char *name, int value)
+/*
+ * An HD Audio amplifier control reads and writes through the kernel's register cache, and the cache
+ * skips the verb when the value it holds is the one asked for (regmap_update_bits_check in
+ * snd_hdac_regmap_update_raw). When the hardware lost the value the cache still holds (#322: an ALC298's
+ * speaker DAC at -95 dB while the control reads 127), writing the same value again does nothing.
+ * Writing a value next to it first makes the cache change, and then the target goes out to the codec.
+ * A level moves one step (a fraction of a dB), a switch flips for the length of two verbs.
+ */
+static int is_hda_card(unsigned card)
+{
+	char path[48];
+	snprintf(path, sizeof path, "/proc/asound/card%u/codec#0", card);
+	return access(path, F_OK) == 0;
+}
+
+static int neighbour_of(struct mixer_ctl *ctl, int value)
+{
+	if (mixer_ctl_get_type(ctl) == MIXER_CTL_TYPE_BOOL)
+		return !value;
+	return value > 0 ? value - 1 : value + 1;
+}
+
+static int is_amp_ctl(struct mixer_ctl *ctl)
+{
+	enum mixer_ctl_type type = mixer_ctl_get_type(ctl);
+	return type == MIXER_CTL_TYPE_BOOL || type == MIXER_CTL_TYPE_INT;
+}
+
+static void write_values(struct mixer_ctl *ctl, int value)
 {
 	for (unsigned i = 0; i < mixer_ctl_get_num_values(ctl); i++)
 		mixer_ctl_set_value(ctl, i, value);
+}
+
+static void set_value(struct mixer_ctl *ctl, const char *name, int value)
+{
+	if (hda_card && is_amp_ctl(ctl))
+		write_values(ctl, neighbour_of(ctl, value));
+	write_values(ctl, value);
 	printf("%s = %d\n", name, value);
 	touched++;
 }
@@ -265,6 +302,7 @@ int main(int argc, char **argv)
 		mixer_close(mixer);
 		return 0;
 	}
+	hda_card = is_hda_card(argc > 1 ? (unsigned)atoi(argv[1]) : 0);
 	for (size_t i = 0; i < sizeof OUTPUTS / sizeof *OUTPUTS; i++) {
 		snprintf(name, sizeof name, "%s Playback Switch", OUTPUTS[i]);
 		set_all(mixer, name, 0);

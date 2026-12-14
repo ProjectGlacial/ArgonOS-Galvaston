@@ -786,6 +786,11 @@ frames advance, and nothing reaches the display: #283, a Steam Deck's USB-C moni
 on for every display PCM of every card, at boot and again whenever a codec's driver changes (`pc-mixer CARD digital` on
 the cards other than card 0, whose full run does it too).
 
+On an HD Audio card `pc-mixer` writes each level and switch twice, a neighbouring value first and the target after it.
+The kernel keeps the codec's amplifier values in a cache and skips the write when the value is already there, so a
+codec that lost its gain while the cache kept it (#322: a Huawei MateBook's ALC298 speaker silent, with the control
+reading full level) never got the verb. The first write only moves a level by one step.
+
 ### Touch screen and pen (iptsd)
 
 On the Surface Pro 4 to 7 and Surface Book 1 to 3 (IPTS) and later models with ITHC, the kernel only
