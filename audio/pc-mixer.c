@@ -22,6 +22,7 @@
  * converter whose digital output stays disabled until the PCM's "IEC958 Playback Switch" is on: the HAL
  * opens the PCM and the frames advance, but the converter sends no audio to the display (on Linux alsactl
  * or the sound server turns the switch on). There is one switch for each display PCM, and every one goes on.
+ * A Bay Trail or Cherry Trail SST card (#328) also gets the DSP's route switches and the ES8316's levels.
  * "pc-mixer CARD digital" sets only those switches, for the cards that have no analog output.
  */
 #include <stdio.h>
@@ -34,13 +35,17 @@ static const char *const CAPTURES[] = { "", "Mic ", "Internal Mic ", "Headset Mi
 
 static int touched;
 
-static void set_ctl(struct mixer_ctl *ctl, const char *name, int top)
+static void set_value(struct mixer_ctl *ctl, const char *name, int value)
 {
-	int value = top ? mixer_ctl_get_range_max(ctl) : 1;
 	for (unsigned i = 0; i < mixer_ctl_get_num_values(ctl); i++)
 		mixer_ctl_set_value(ctl, i, value);
 	printf("%s = %d\n", name, value);
 	touched++;
+}
+
+static void set_ctl(struct mixer_ctl *ctl, const char *name, int top)
+{
+	set_value(ctl, name, top ? mixer_ctl_get_range_max(ctl) : 1);
 }
 
 static void set_all(struct mixer *mixer, const char *name, int top)
@@ -124,6 +129,131 @@ static void set_amplifier_channels(struct mixer *mixer)
 	}
 }
 
+/*
+ * A Bay Trail or Cherry Trail board (the Atom's SST DSP with an ES8316, #328: a Chuwi Hi12) has a mixer inside
+ * the DSP: the front-end PCMs reach the codec's SSP only when the media and codec_out switches are on, and
+ * the kernel leaves them off, so the HAL opens PCM 0 and the kernel answers "no backend DAIs enabled". The
+ * list is the bytcr UCM platform sequence (alsa-ucm-conf 2dded92, ucm2/platforms/bytcr/PlatformEnableSeq.conf),
+ * with each control matched by its name. Like the profile, it runs only when the DSP's mixer exists.
+ */
+static const struct { const char *name; int value; } SST_ROUTES[] = {
+	{ "media0_in Gain 0 Switch", 1 },
+	{ "media0_in Gain 0 Volume", 0 },
+	{ "media1_in Gain 0 Switch", 1 },
+	{ "media1_in Gain 0 Volume", 0 },
+	{ "media2_in Gain 0 Switch", 0 },
+	{ "media3_in Gain 0 Switch", 1 },
+	{ "media3_in Gain 0 Volume", 0 },
+	{ "media0_out mix 0 media0_in Switch", 1 },
+	{ "media0_out mix 0 media1_in Switch", 1 },
+	{ "media0_out mix 0 media2_in Switch", 0 },
+	{ "media0_out mix 0 media3_in Switch", 1 },
+	{ "media1_out mix 0 media0_in Switch", 0 },
+	{ "media1_out mix 0 media1_in Switch", 0 },
+	{ "media1_out mix 0 media2_in Switch", 0 },
+	{ "media1_out mix 0 media3_in Switch", 0 },
+	{ "pcm0_in Gain 0 Switch", 1 },
+	{ "pcm0_in Gain 0 Volume", 0 },
+	{ "pcm1_in Gain 0 Switch", 0 },
+	{ "codec_out0 mix 0 codec_in0 Switch", 0 },
+	{ "codec_out0 mix 0 codec_in1 Switch", 0 },
+	{ "codec_out0 mix 0 media_loop1_in Switch", 0 },
+	{ "codec_out0 mix 0 media_loop2_in Switch", 0 },
+	{ "codec_out0 mix 0 pcm0_in Switch", 1 },
+	{ "codec_out0 mix 0 pcm1_in Switch", 0 },
+	{ "codec_out0 mix 0 sprot_loop_in Switch", 0 },
+	{ "codec_out0 Gain 0 Switch", 1 },
+	{ "codec_out0 Gain 0 Volume", 0 },
+	{ "modem_out mix 0 codec_in0 Switch", 0 },
+	{ "modem_out mix 0 codec_in1 Switch", 0 },
+	{ "modem_out mix 0 media_loop1_in Switch", 0 },
+	{ "modem_out mix 0 media_loop2_in Switch", 0 },
+	{ "modem_out mix 0 pcm0_in Switch", 1 },
+	{ "modem_out mix 0 pcm1_in Switch", 0 },
+	{ "modem_out mix 0 sprot_loop_in Switch", 0 },
+	{ "modem_out Gain 0 Switch", 1 },
+	{ "modem_out Gain 0 Volume", 0 },
+	{ "codec_in0 Gain 0 Switch", 1 },
+	{ "codec_in0 Gain 0 Volume", 0 },
+	{ "modem_in Gain 0 Switch", 1 },
+	{ "modem_in Gain 0 Volume", 0 },
+	{ "pcm1_out mix 0 codec_in0 Switch", 1 },
+	{ "pcm1_out mix 0 modem_in Switch", 1 },
+	{ "pcm1_out mix 0 codec_in1 Switch", 0 },
+	{ "pcm1_out mix 0 media_loop1_in Switch", 0 },
+	{ "pcm1_out mix 0 media_loop2_in Switch", 0 },
+	{ "pcm1_out mix 0 pcm0_in Switch", 0 },
+	{ "pcm1_out mix 0 pcm1_in Switch", 0 },
+	{ "pcm1_out mix 0 sprot_loop_in Switch", 0 },
+	{ "pcm1_out Gain 0 Switch", 1 },
+	{ "pcm1_out Gain 0 Volume", 0 },
+	{ "codec_out1 mix 0 codec_in0 Switch", 0 },
+	{ "codec_out1 mix 0 codec_in1 Switch", 0 },
+	{ "codec_out1 mix 0 media_loop1_in Switch", 0 },
+	{ "codec_out1 mix 0 media_loop2_in Switch", 0 },
+	{ "codec_out1 mix 0 pcm0_in Switch", 0 },
+	{ "codec_out1 mix 0 pcm1_in Switch", 0 },
+	{ "codec_out1 mix 0 sprot_loop_in Switch", 0 },
+	{ "codec_out1 Gain 0 Switch", 0 },
+	{ "codec_in1 Gain 0 Switch", 0 },
+	{ "media_loop1_out mix 0 codec_in0 Switch", 0 },
+	{ "media_loop1_out mix 0 codec_in1 Switch", 0 },
+	{ "media_loop1_out mix 0 media_loop1_in Switch", 0 },
+	{ "media_loop1_out mix 0 media_loop2_in Switch", 0 },
+	{ "media_loop1_out mix 0 pcm0_in Switch", 0 },
+	{ "media_loop1_out mix 0 pcm1_in Switch", 0 },
+	{ "media_loop1_out mix 0 sprot_loop_in Switch", 0 },
+	{ "media_loop2_out mix 0 codec_in0 Switch", 0 },
+	{ "media_loop2_out mix 0 codec_in1 Switch", 0 },
+	{ "media_loop2_out mix 0 media_loop1_in Switch", 0 },
+	{ "media_loop2_out mix 0 media_loop2_in Switch", 0 },
+	{ "media_loop2_out mix 0 pcm0_in Switch", 0 },
+	{ "media_loop2_out mix 0 pcm1_in Switch", 0 },
+	{ "media_loop2_out mix 0 sprot_loop_in Switch", 0 },
+	{ "sprot_loop_out mix 0 codec_in0 Switch", 0 },
+	{ "sprot_loop_out mix 0 codec_in1 Switch", 0 },
+	{ "sprot_loop_out mix 0 media_loop1_in Switch", 0 },
+	{ "sprot_loop_out mix 0 media_loop2_in Switch", 0 },
+	{ "sprot_loop_out mix 0 pcm0_in Switch", 0 },
+	{ "sprot_loop_out mix 0 pcm1_in Switch", 0 },
+	{ "sprot_loop_out mix 0 sprot_loop_in Switch", 0 },
+};
+
+static const struct { const char *name; int value; } ES8316_LEVELS[] = {
+	{ "Headphone Playback Volume", 3 }, { "Headphone Mixer Volume", 11 }, { "DAC Playback Volume", 192 },
+	{ "ALC Capture Switch", 0 }, { "ADC Capture Volume", 192 }, { "ADC PGA Gain Volume", 7 },
+	{ "Internal Mic Switch", 1 }, { "Left Headphone Mixer Left DAC Switch", 1 },
+	{ "Right Headphone Mixer Right DAC Switch", 1 },
+};
+
+static int has_sst(struct mixer *mixer)
+{
+	for (unsigned i = 0; i < mixer_get_num_ctls(mixer); i++) {
+		const char *name = mixer_ctl_get_name(mixer_get_ctl(mixer, i));
+		if (name && ends_with(name, "media0_in Gain 0 Switch"))
+			return 1;
+	}
+	return 0;
+}
+
+static void set_sst(struct mixer *mixer)
+{
+	if (!has_sst(mixer))
+		return;
+	for (unsigned i = 0; i < mixer_get_num_ctls(mixer); i++) {
+		struct mixer_ctl *ctl = mixer_get_ctl(mixer, i);
+		const char *name = mixer_ctl_get_name(ctl);
+		if (!name)
+			continue;
+		for (size_t j = 0; j < sizeof SST_ROUTES / sizeof *SST_ROUTES; j++)
+			if (ends_with(name, SST_ROUTES[j].name))
+				set_value(ctl, name, SST_ROUTES[j].value);
+		for (size_t j = 0; j < sizeof ES8316_LEVELS / sizeof *ES8316_LEVELS; j++)
+			if (!strcmp(name, ES8316_LEVELS[j].name))
+				set_value(ctl, name, ES8316_LEVELS[j].value);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	char name[64];
@@ -151,6 +281,7 @@ int main(int argc, char **argv)
 	set_digital(mixer);
 	set_soundwire(mixer);
 	set_amplifier_channels(mixer);
+	set_sst(mixer);
 	if (!touched)
 		set_by_suffix(mixer);
 	printf("%u controls\n", mixer_get_num_ctls(mixer));

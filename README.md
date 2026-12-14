@@ -720,6 +720,11 @@ HAL kept opening the jack's PCM 0 (the DMIC lookup had the same exact match and 
 selects the RT1316 amplifier's `RX Channel Select` as the UCM profile does: `L,R` for a single amplifier (the mono topology),
 `L,L` and `R,R` for a pair.
 
+Bay Trail and Cherry Trail boards (the Atom's SST DSP, such as the Chuwi Hi12 with an ES8316, #328) have a mixer inside the DSP
+and the kernel leaves its routes off, so the HAL's PCM 0 failed with "no backend DAIs enabled" and nothing played. `pc-mixer`
+now turns on the DSP's media, `pcm0` and `codec_out0` routes and sets the ES8316's levels, as the bytcr and bytcht-es8316 UCM
+profiles do. It runs only on a card that has the DSP's `media0_in Gain 0 Switch`.
+
 The Lenovo Chromebook 500e Gen 3 (Google Boten, Jasper Lake, SOF with RT5682 and RT1015, #197) has no NHLT table either,
 and its capture PCMs are `DMIC (*)` (device 5, 48 kHz) and `DMIC16kHz (*)` (device 6, 16 kHz only). With
 `vendor.audio.mic.alsa` set by hand the HAL still failed with `cannot set hw params: Invalid argument`: the topology's
