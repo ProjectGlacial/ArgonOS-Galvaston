@@ -1,0 +1,252 @@
+From ce76a586f226cc7ed0b15da3dd0620820d34ffd4 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Mon, 14 Dec 2026 08:16:42 -0400
+Subject: [PATCH] audiopolicy: a static float track is never converted to the
+ DAC's integer format
+
+The bit-perfect conversion of a float track is done by AudioTrack on the
+samples the app writes, which a static track's own memory never goes
+through, and AudioFlinger refused such a track once the policy had changed
+its format. AudioFlinger now marks the attributes of a static float track
+with a tag for the call to the policy, and the policy leaves its format
+alone: the track is mixed as it was, and no static track is refused. The tag
+is removed in the policy's reply and again in AudioFlinger.
+
+Change-Id: I5e7b1c93d2a04f68b9c3e1d7a2f4086b5c9d3e17
+---
+ .../include/media/AudioPolicy.h               | 60 +++++++++++++++++++
+ services/audioflinger/AudioFlinger.cpp        | 46 ++++++++++----
+ .../managerdefault/AudioPolicyManager.cpp     | 16 +++--
+ .../managerdefault/AudioPolicyManager.h       |  4 +-
+ 4 files changed, 106 insertions(+), 20 deletions(-)
+
+diff --git a/media/libaudioclient/include/media/AudioPolicy.h b/media/libaudioclient/include/media/AudioPolicy.h
+index 584d291..d8f753d 100644
+--- a/media/libaudioclient/include/media/AudioPolicy.h
++++ b/media/libaudioclient/include/media/AudioPolicy.h
+@@ -18,6 +18,8 @@
+ #ifndef ANDROID_AUDIO_POLICY_H
+ #define ANDROID_AUDIO_POLICY_H
+ 
++#include <string.h>
++
+ #include <binder/IBinder.h>
+ #include <binder/Parcel.h>
+ #include <media/AudioDeviceTypeAddr.h>
+@@ -161,6 +163,64 @@ static inline bool is_mix_disallows_preferred_device(uint32_t routeFlags) {
+            == MIX_ROUTE_FLAG_DISALLOWS_PREFERRED_DEVICE;
+ }
+ 
++// pc (#317): AudioFlinger::createTrack marks the attributes of a static (shared buffer) float track
++// with this tag for the call to the audio policy, so the policy does not make it a bit-perfect track
++// converted by the client (AudioTrack::releaseBuffer cannot convert what the app writes in its own
++// memory). The tag is one more of the ';' separated tags, after the others, and is removed before
++// the track is made.
++static constexpr const char* const kStaticTrackTag = "pc_static_track";
++
++// Returns false when the tag does not fit in the tags. With force, it takes the place of them.
++static inline bool mark_static_track(audio_attributes_t *attr, bool force = false) {
++    const size_t used = strlen(attr->tags);
++    const size_t tagLength = strlen(kStaticTrackTag);
++    if (used == 0 || force) {
++        strlcpy(attr->tags, kStaticTrackTag, sizeof(attr->tags));
++        return true;
++    }
++    if (used + 1 + tagLength >= sizeof(attr->tags)) {
++        return false;
++    }
++    attr->tags[used] = ';';
++    strlcpy(attr->tags + used + 1, kStaticTrackTag, sizeof(attr->tags) - used - 1);
++    return true;
++}
++
++// The position of the tag in the tags, or nullptr: a whole tag, not part of another.
++static inline char* find_static_track(const audio_attributes_t *attr) {
++    const size_t tagLength = strlen(kStaticTrackTag);
++    for (char *found = strstr(const_cast<char*>(attr->tags), kStaticTrackTag); found != nullptr;
++            found = strstr(found + 1, kStaticTrackTag)) {
++        const bool isStart = found == attr->tags || found[-1] == ';';
++        const bool isEnd = found[tagLength] == '\0' || found[tagLength] == ';';
++        if (isStart && isEnd) {
++            return found;
++        }
++    }
++    return nullptr;
++}
++
++static inline bool is_static_track(const audio_attributes_t *attr) {
++    return find_static_track(attr) != nullptr;
++}
++
++static inline void strip_static_track(audio_attributes_t *attr) {
++    char *found = find_static_track(attr);
++    if (found == nullptr) {
++        return;
++    }
++    const size_t tagLength = strlen(kStaticTrackTag);
++    // Takes the separator with it: the one before, or the one after when it is the first tag.
++    char *from = found;
++    char *to = found + tagLength;
++    if (found != attr->tags) {
++        from--;
++    } else if (*to == ';') {
++        to++;
++    }
++    memmove(from, to, strlen(to) + 1);
++}
++
+ }; // namespace android
+ 
+ #endif  // ANDROID_AUDIO_POLICY_H
+diff --git a/services/audioflinger/AudioFlinger.cpp b/services/audioflinger/AudioFlinger.cpp
+index 839cd4c..7aa30cc 100644
+--- a/services/audioflinger/AudioFlinger.cpp
++++ b/services/audioflinger/AudioFlinger.cpp
+@@ -41,6 +41,7 @@
+ #include <com_android_media_audio.h>
+ #include <com_android_media_audioserver.h>
+ #include <media/AidlConversion.h>
++#include <media/AudioPolicy.h>
+ #include <media/AudioParameter.h>
+ #include <media/AudioValidator.h>
+ #include <media/IPermissionProvider.h>
+@@ -1090,25 +1091,44 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
+     if (input.selectedDeviceId != AUDIO_PORT_HANDLE_NONE) {
+         selectedDeviceIds.push_back(input.selectedDeviceId);
+     }
+-    lStatus = AudioSystem::getOutputForAttr(&localAttr, &output.outputId, sessionId, &streamType,
+-                                            adjAttributionSource, &input.config, input.flags,
+-                                            &selectedDeviceIds, &portId, &secondaryOutputs,
+-                                            &isSpatialized, &isBitPerfect);
++    // pc (#317): the first time, a static float track is marked after the tags it has. If they left
++    // no room for it, the policy changes the format and the call is made again with the mark in
++    // their place: a static track must never be converted, AudioTrack cannot do it.
++    for (int attempt = 0; attempt < 2; attempt++) {
++        if (input.sharedBuffer != nullptr && requestedFormat == AUDIO_FORMAT_PCM_FLOAT) {
++            mark_static_track(&localAttr, attempt > 0 /*force*/);
++        }
++        lStatus = AudioSystem::getOutputForAttr(&localAttr, &output.outputId, sessionId,
++                                                &streamType, adjAttributionSource, &input.config,
++                                                input.flags, &selectedDeviceIds, &portId,
++                                                &secondaryOutputs, &isSpatialized, &isBitPerfect);
++        strip_static_track(&localAttr);
++        const bool isConverted = lStatus == NO_ERROR && input.sharedBuffer != nullptr
++                && input.config.format != requestedFormat;
++        if (!isConverted || attempt > 0) {
++            break;
++        }
++        AudioSystem::releaseOutput(portId);
++        portId = AUDIO_PORT_HANDLE_NONE;
++        secondaryOutputs.clear();
++        selectedDeviceIds.clear();
++        if (input.selectedDeviceId != AUDIO_PORT_HANDLE_NONE) {
++            selectedDeviceIds.push_back(input.selectedDeviceId);
++        }
++        input.config.format = requestedFormat;
++        localAttr = input.attr;
++    }
+     output.selectedDeviceIds = selectedDeviceIds;
+ 
+     if (lStatus != NO_ERROR || output.outputId == AUDIO_IO_HANDLE_NONE) {
+         ALOGE("createTrack() getOutputForAttr() return error %d or invalid output handle", lStatus);
+         goto Exit;
+     }
+-    // pc (#317): the policy asked for another format (a float track on a bit-perfect USB output is
+-    // created in the DAC's integer format). AudioTrack converts what the app writes, but not what
+-    // an app puts in a static track's own memory.
+-    if (input.config.format != requestedFormat && input.sharedBuffer != nullptr) {
+-        ALOGE("createTrack() static track cannot be converted from format %#x to %#x",
+-              requestedFormat, input.config.format);
+-        lStatus = BAD_VALUE;
+-        goto Exit;
+-    }
++    // pc (#317): the policy does not change the format of a static track (see mark_static_track()).
++    // This is only a log.
++    ALOGE_IF(input.config.format != requestedFormat && input.sharedBuffer != nullptr,
++             "createTrack() static track changed from format %#x to %#x", requestedFormat,
++             input.config.format);
+     // client AudioTrack::set already implements AUDIO_STREAM_DEFAULT => AUDIO_STREAM_MUSIC,
+     // but if someone uses binder directly they could bypass that and cause us to crash
+     if (uint32_t(streamType) >= AUDIO_STREAM_CNT) {
+diff --git a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+index 0672946..da1fa95 100644
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+@@ -1578,7 +1578,7 @@ status_t AudioPolicyManager::getOutputForAttrInt(
+                 return BAD_VALUE;
+             }
+ 
+-            if (isFormatConvertedByClient(info, uid, clientConfig)) {
++            if (isFormatConvertedByClient(info, uid, *resultAttr, clientConfig)) {
+                 // pc (#317): the client converts its float samples to the DAC's integer format
+                 // (AudioTrack::releaseBuffer), so the track is created in that format.
+                 config->format = info->getConfigBase().format;
+@@ -1698,6 +1698,7 @@ status_t AudioPolicyManager::getOutputForAttr(const audio_attributes_t *attr,
+     if (status != NO_ERROR) {
+         return status;
+     }
++    strip_static_track(&resultAttr);
+     std::vector<wp<SwAudioOutputDescriptor>> weakSecondaryOutputDescs;
+     if (secondaryOutputs != nullptr) {
+         for (auto &secondaryMix : secondaryMixes) {
+@@ -5469,9 +5470,11 @@ static const std::map<audio_format_t, audio_format_t> kClientConvertedFormats =
+ };
+ 
+ audio_config_base_t AudioPolicyManager::findSystemBitPerfectConfig(
+-        const sp<DeviceDescriptor>& device, const audio_config_base_t& clientConfig) const {
++        const sp<DeviceDescriptor>& device, const audio_attributes_t& attr,
++        const audio_config_base_t& clientConfig) const {
+     const auto converted = kClientConvertedFormats.find(clientConfig.format);
+-    if (converted == kClientConvertedFormats.end()) {
++    // A static track is never converted: it is mixed as it was before.
++    if (converted == kClientConvertedFormats.end() || is_static_track(&attr)) {
+         return clientConfig;
+     }
+     audio_config_base_t config = clientConfig;
+@@ -5482,9 +5485,10 @@ audio_config_base_t AudioPolicyManager::findSystemBitPerfectConfig(
+ }
+ 
+ bool AudioPolicyManager::isFormatConvertedByClient(const sp<PreferredMixerAttributesInfo>& info,
+-                                                   uid_t uid,
++                                                   uid_t uid, const audio_attributes_t& attr,
+                                                    const audio_config_base_t& clientConfig) {
+-    if (info == nullptr || !info->isSystemDefault() || info->getUid() != uid) {
++    if (info == nullptr || !info->isSystemDefault() || info->getUid() != uid
++            || is_static_track(&attr)) {
+         return false;
+     }
+     const audio_config_base_t& infoConfig = info->getConfigBase();
+@@ -5524,7 +5528,7 @@ void AudioPolicyManager::updateSystemBitPerfectInfo(const sp<DeviceDescriptor>&
+             && audio_is_output_channel(clientConfig.channel_mask)
+             && mEngine->getPhoneState() == AUDIO_MODE_NORMAL;
+     const audio_output_flags_t flags = AUDIO_OUTPUT_FLAG_BIT_PERFECT;
+-    const audio_config_base_t config = findSystemBitPerfectConfig(device, clientConfig);
++    const audio_config_base_t config = findSystemBitPerfectConfig(device, attr, clientConfig);
+     const sp<IOProfile> profile = isEligible
+             ? findDynamicProfileForMixerAttributes(device, config, flags) : nullptr;
+     if (profile == nullptr) {
+diff --git a/services/audiopolicy/managerdefault/AudioPolicyManager.h b/services/audiopolicy/managerdefault/AudioPolicyManager.h
+index 6c2639e..57cd8a8 100644
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.h
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.h
+@@ -1533,6 +1533,7 @@ private:
+          * has it at the track's rate and channels.
+          */
+         audio_config_base_t findSystemBitPerfectConfig(const sp<DeviceDescriptor>& device,
++                                                       const audio_attributes_t& attr,
+                                                        const audio_config_base_t& clientConfig) const;
+ 
+         /**
+@@ -1540,7 +1541,8 @@ private:
+          * track, so the client converts it to the info's integer format.
+          */
+         static bool isFormatConvertedByClient(const sp<PreferredMixerAttributesInfo>& info,
+-                                              uid_t uid, const audio_config_base_t& clientConfig);
++                                              uid_t uid, const audio_attributes_t& attr,
++                                              const audio_config_base_t& clientConfig);
+ 
+         void updateSystemBitPerfectInfo(const sp<DeviceDescriptor>& device,
+                                         const audio_attributes_t& attr, uid_t uid,
+-- 
+2.56.1
+
