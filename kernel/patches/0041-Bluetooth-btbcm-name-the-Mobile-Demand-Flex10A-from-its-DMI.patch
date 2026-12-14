@@ -19,7 +19,7 @@ diff --git a/drivers/bluetooth/btbcm.c b/drivers/bluetooth/btbcm.c
 +	{
 +		/* Mobile Demand Flex10A rugged laptop (BCM4345C0 on a 37.4 MHz crystal) */
 +		.matches = {
-+			DMI_MATCH(DMI_SYS_VENDOR, "Mobile"),
++			DMI_MATCH(DMI_SYS_VENDOR, "MobileDemand"),
 +			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Flex10A"),
 +			DMI_EXACT_MATCH(DMI_BOARD_NAME, "02.PMA.EMH88111V03"),
 +		},
