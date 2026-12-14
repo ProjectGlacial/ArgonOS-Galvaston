@@ -210,15 +210,57 @@ has_builtin_mic() {
         grep -qE 'Pin Default 0x[0-9a-f]+: \[(Fixed|Both)\] Mic'
 }
 
+# The name the HAL takes for a PCM, "CARD_<n>_DEV_<m>", from its /proc/asound/card<n>/pcm<m>c/info.
+alsa_name() {
+    card=${1#/proc/asound/card}
+    card=${card%%/*}
+    device=${1%c/info}
+    device=${device##*/pcm}
+    echo "CARD_${card}_DEV_$device"
+}
+
+# Whether USB device $1 is also a keyboard or a mouse: an HID interface of the boot keyboard or mouse
+# protocol, or an input device with a pointer's relative axes. The buttons of a USB microphone or headset
+# (volume, mute) are neither.
+is_keyboard_or_mouse() {
+    for interface in "$1"/*:*; do
+        [ "$(cat "$interface/bInterfaceClass" 2>/dev/null)" = 03 ] || continue
+        case "$(cat "$interface/bInterfaceProtocol" 2>/dev/null)" in 01|02) return 0 ;; esac
+    done
+    for rel in "$1"/*:*/*/input/input*/capabilities/rel; do
+        [ -f "$rel" ] && [ "$(cat "$rel")" != 0 ] && return 0
+    done
+    return 1
+}
+
+# The rank of USB card $1 as a microphone, best first. 0: a microphone, a webcam, a headset. 1: a device
+# that plays nothing and is also a keyboard or a mouse, as a TV remote's voice search microphone, which
+# hears only while its button is held (#335).
+mic_rank() {
+    ls -d "/proc/asound/card$1"/pcm*p >/dev/null 2>&1 && { echo 0; return; }
+    interface=$(readlink -f "/sys/class/sound/card$1/device")
+    is_keyboard_or_mouse "${interface%/*}" && echo 1 || echo 0
+}
+
 # A PC without an internal microphone (a desktop) records from a USB one (a webcam, a headset): when
 # Android's USB audio path does not take it, the HAL still has to open its capture PCM, and not card 0's
-# (a jack with nothing plugged in). The first USB card with a capture PCM, read at boot.
+# (a jack with nothing plugged in). The USB card with a capture PCM and the best rank; the microphone in
+# use stays while no better one is there (a webcam plugged in later does not take over). A card that only
+# plays (a USB DAC) has no capture PCM and is never picked, whatever number it gets (#335).
 find_usb_mic() {
     has_builtin_mic && return
+    current=$(getprop vendor.audio.mic.alsa)
+    best= best_rank=2
     for card in /proc/asound/card[0-9]*; do
         [ -f "$card/usbid" ] || continue
-        ls -d "$card"/pcm*c 2>/dev/null | head -n 1 | sed 's|$|/info|' | grep . && return
+        pcm=$(ls -d "$card"/pcm*c 2>/dev/null | head -n 1)
+        [ -n "$pcm" ] || continue
+        rank=$(mic_rank "${card#/proc/asound/card}")
+        [ "$rank" -lt "$best_rank" ] ||
+            { [ "$rank" = "$best_rank" ] && [ "$(alsa_name "$pcm/info")" = "$current" ]; } || continue
+        best=$pcm/info best_rank=$rank
     done
+    [ -n "$best" ] && echo "$best"
 }
 
 # USB audio devices that need a quirk to get their capture PCM, as the kernel's quirk_flags parameter takes
@@ -323,31 +365,56 @@ reprobe_usb_audio() {
     done
 }
 
+# Sets vendor.audio.mic.alsa to the microphone found, or empty (card 0's default) when there is none left.
+# True only when the value changed.
 publish_mic() {
     pcm=$(find_mic)
     [ -n "$pcm" ] || pcm=$(find_usb_mic)
-    [ -n "$pcm" ] || return 0
-    card=${pcm#/proc/asound/card}
-    card=${card%%/*}
-    device=${pcm%c/info}
-    device=${device##*/pcm}
-    mic="CARD_${card}_DEV_$device"
+    mic=
+    [ -n "$pcm" ] && mic=$(alsa_name "$pcm")
+    [ "$mic" = "$(getprop vendor.audio.mic.alsa)" ] && return 1
     setprop vendor.audio.mic.alsa "$mic"
-    log "microphone on $mic"
+    log "microphone on ${mic:-card 0's default}"
+}
+
+# One line for each sound device node ueventd makes or removes (a card plugged in or unplugged).
+sound_events() {
+    until [ -d /dev/snd ]; do sleep 5; done
+    inotifyd - /dev/snd:nd
+    log "inotifyd ended ($?): USB microphones are no longer followed"
+}
+
+# A USB microphone behind a hub or a monitor's KVM switch comes back with another card number when the
+# hub is powered again, and the number it had can go to a DAC that only plays (#335). The microphone is
+# picked again once the cards have settled (3 s without a change). A recording that stays open (a voice
+# assistant's hotword) keeps reading the PCM it started on, so a new microphone also starts the HAL again
+# (audioserver follows); one that goes away with none left only clears the property.
+follow_sound_cards() {
+    sound_events | while read -r _; do
+        while read -r -t 3 _; do :; done
+        publish_mic || continue
+        [ -n "$mic" ] || continue
+        [ "$(getprop init.svc.vendor.audio-hal-aidl)" = running ] || continue
+        log "new microphone: the audio HAL starts again"
+        setprop ctl.restart vendor.audio-hal-aidl
+    done
 }
 
 # A USB microphone is not there yet at the first look (a webcam probes seconds after this script starts,
 # or after the steps of reprobe_usb_audio): look again for two minutes, until a microphone is published.
-# Once published, a PC with its own microphone or a DMIC stays as it is.
+# A PC with its own microphone or a DMIC then stays as it is; one that records from USB follows its cards.
 follow_usb_mic() {
     reprobed=
     for _ in $(seq 60); do
-        [ -n "$(getprop vendor.audio.mic.alsa)" ] && return 0
-        has_builtin_mic && return 0
+        [ -n "$(getprop vendor.audio.mic.alsa)" ] && break
+        has_builtin_mic && break
         reprobe_usb_audio
         publish_mic
         sleep 2
     done
+    has_builtin_mic && return 0
+    [ -n "$(find_mic)" ] && return 0
+    follow_sound_cards
 }
 
 # Who the codec is, for the logs of a PC whose speakers stay silent (#139): a laptop whose amplifier needs

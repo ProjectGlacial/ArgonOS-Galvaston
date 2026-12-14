@@ -766,8 +766,24 @@ another webcam is one more entry; `skip_validation` and `ignore_ctl_error` are r
 authorized again (`authorized` 0 then 1), then `snd_usb_audio` is loaded again with `skip_validation=1 ignore_ctl_error=1`
 (a module in use stays). The log line of each step shows the module's `skip_validation` value, and the script looks
 again for two minutes, so a webcam that probes late is found; all of it runs in the background before the script
-settles the card's levels. A laptop with an internal microphone keeps it. A USB microphone plugged in after
-those two minutes is left to Android's USB audio path.
+settles the card's levels. A laptop with an internal microphone keeps it.
+
+A desktop that records from USB keeps following its cards after those two minutes (#335): `inotifyd` watches
+`/dev/snd`, and once the nodes have settled (3 s without a change) the microphone is picked again, so a USB
+microphone behind a monitor's KVM hub that comes back as another card is found again, and the property never points
+at a card that only plays (a USB DAC has no capture PCM). The microphone in use stays while no better one is there;
+a device that plays nothing and is also a keyboard or a mouse (an HID boot keyboard or mouse interface, or an input
+device with relative axes: a TV remote's voice search microphone) ranks below a microphone, a webcam or a headset.
+With no USB microphone left the property is cleared (card 0's default). A new microphone starts the audio HAL again
+(`ctl.restart vendor.audio-hal-aidl`, audioserver follows), because a recording that stays open (a hotword) keeps
+the PCM it started on; a new stream reads the property at its start anyway (`patches/hardware/interfaces/0012`).
+
+Android's own USB audio path runs in its multi-device mode (`ro.audio.multi_usb_mode=true`, `device.mk`):
+`UsbAlsaManager` keeps one USB output and one USB input, each the last one plugged in of its kind, instead of a single
+USB device for both. Before, an input-only device plugged in after a USB DAC (a microphone, a remote's voice search)
+took the only slot, and the DAC was gone from the outputs (#335). In `frameworks/base` an input-only device that is also
+a boot keyboard or mouse (a TV remote's voice search microphone) goes below the other USB input devices and is not
+selected while one of them is attached, so it does not take the input from a USB microphone.
 
 A display's sound (HDMI and DisplayPort, #250) is an output of its own. The kernel has an `HDMI/DP,pcm=N Jack` control
 for each display output (on the HD Audio card on Intel and SOF, on the GPU's card on AMD and NVIDIA), on while a display

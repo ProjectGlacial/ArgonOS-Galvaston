@@ -247,6 +247,11 @@ PRODUCT_PACKAGES += \
     android.hardware.audio.parameter_parser.example_service \
     pc-mixer
 PRODUCT_SYSTEM_EXT_PROPERTIES += ro.audio.ihaladaptervendorextension_enabled=true
+# Each direction keeps its own USB audio device (UsbAlsaManager's multi-device mode): a USB DAC stays the
+# output when an input-only device (a USB microphone, a TV remote's voice search) is plugged in after it. In
+# the default mode the last USB audio device plugged in was the only one, both ways, and the DAC was gone
+# from the outputs (#335).
+PRODUCT_VENDOR_PROPERTIES += ro.audio.multi_usb_mode=true
 
 # WebView: 64-bit renderers for 64-bit apps. The prebuilt WebView asks for a 32-bit primary ABI
 # (use32bitAbi), and on x86 Chromium's 32-bit renderer sandbox kills the renderer on bionic's direct
