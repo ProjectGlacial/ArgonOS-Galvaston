@@ -374,7 +374,7 @@ publish_mic() {
     [ -n "$pcm" ] && mic=$(alsa_name "$pcm")
     [ "$mic" = "$(getprop vendor.audio.mic.alsa)" ] && return 1
     setprop vendor.audio.mic.alsa "$mic"
-    log "microphone on ${mic:-card 0's default}"
+    log "microphone on ${mic:-the default of card 0}"
 }
 
 # One line for each sound device node ueventd makes or removes (a card plugged in or unplugged).
