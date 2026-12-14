@@ -1068,6 +1068,22 @@ and `PM: active wakeup source: ...`), the line `woken by no device` never gave.
   `logcat -s pc-bt-firmware`. Another PID's patch must not stand in for it: the 13d3:3485 one hangs this controller.
   A new entry means a new line in the table and a new placeholder in `device.mk`.
 
+  **Touchscreen firmware of the Mobile Demand Flex10A (#294).** Its Silead GSL3680 (ACPI `MSSL1680:00`) needs a firmware
+  that is not in linux-firmware, and kernel patch `0049` gives it the name `silead/gsl3680-mobiledemand-flex10a.fw`
+  (10 fingers, 1984x1280, DMI `MobileDemand` / `Flex10A` / board `02.PMA.EMH88111V03`). The firmware comes from the
+  maker's Windows driver package that the reporter published on the issue, so it is not shipped either:
+  `rootdir/pc-touch-firmware.sh`, on that DMI only, downloads the package (sha256
+  `8db5939f663a16d1b7734f82f2ef7c298faed88b86b2ebcf43bfaead9ea8fc9f`, unmetered network, 7 tries as above), takes
+  `SileadTouch.fw` out of it (sha256 `cb0512080633805056f0aeef398935f2ba8b5ada5f28eb499ff9d8865d1adef3`) and converts
+  it: every byte XOR `0x88` is C source, and the 5280 `{address,value}` pairs of `GSL_TS_CFG` are written as packed
+  little-endian 32-bit pairs (42240 bytes, sha256 `61562824a9533343000d7ff5b389bec9494bc64db3328e04382888267b9419af`),
+  the raw format mainline `silead.c` loads (as in onitake/gsl-firmware). It uses `unzip`, `od`, `awk` and `xxd`. The
+  result is kept in `/metadata/pc-firmware/silead`, bound over the empty placeholder `silead/gsl3680-mobiledemand-flex10a.fw`
+  (at post-fs on later boots), and `silead_ts` is bound to the device again once per boot (marker in `/dev`).
+  `persist.vendor.pc.touchfw.download=0` turns the download off; log: `logcat -s pc-touch-firmware`. The panel's
+  orientation is not known: no swap or invert flag is set, so the axes may need `touchscreen-swapped-x-y` or
+  `touchscreen-inverted-x/y` in the patch once the reporter's `getevent -l` shows where the corners land.
+
   **License of `wl`**: Broadcom's Software License Agreement (`lib/LICENSE.txt` in the tarball, shipped as
   `/vendor/etc/licenses/broadcom-wl/LICENSE.txt`) lets anyone distribute the software "complete, unmodified and
   only for use with a Broadcom Product", under that agreement and with a copy of it, and makes the distributor

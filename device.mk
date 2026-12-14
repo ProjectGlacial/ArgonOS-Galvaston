@@ -146,6 +146,12 @@ PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/rootdir/pc-bt-firmware.sh:$(TARGET_COPY_OUT_VENDOR)/bin/pc-bt-firmware.sh \
     device/pc/pc_x86_64/bluetooth/firmware/placeholder/BCM4356A2-0a5c-6420.hcd:$(TARGET_COPY_OUT_VENDOR)/firmware/brcm/BCM4356A2-0a5c-6420.hcd
 
+# The Mobile Demand Flex10A's touchscreen firmware (#294) is made from the maker's own driver package, so it is not shipped:
+# pc-touch-firmware.sh downloads and converts it on that PC and binds it over this empty placeholder.
+PRODUCT_COPY_FILES += \
+    device/pc/pc_x86_64/rootdir/pc-touch-firmware.sh:$(TARGET_COPY_OUT_VENDOR)/bin/pc-touch-firmware.sh \
+    device/pc/pc_x86_64/touch/firmware/placeholder/gsl3680-mobiledemand-flex10a.fw:$(TARGET_COPY_OUT_VENDOR)/firmware/silead/gsl3680-mobiledemand-flex10a.fw
+
 # Broadcom's wl (kernel/build_wl.sh) comes with a license that has to accompany every copy of it.
 PC_KERNEL_OUT ?= out/kernel-pc
 PC_WL_LICENSE := $(firstword $(wildcard $(PC_KERNEL_OUT)/modules-install/lib/modules/*/extra/wl-LICENSE.txt))
