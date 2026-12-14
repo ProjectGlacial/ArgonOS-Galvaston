@@ -271,9 +271,40 @@ reload_usb_audio() {
         "quirk_flags=$USB_AUDIO_QUIRKS"
 }
 
+# Whether a USB device advertises audio input, read from its raw descriptors (the sysfs ep_* files only
+# show the current alt setting, and alt setting 0 has no endpoints). It does when an AudioStreaming
+# interface (class 01, subclass 02) has an isochronous IN data endpoint (a feedback or implicit feedback
+# endpoint of a playback stream does not count), or when the device is a webcam (a video interface next
+# to an audio one) whose descriptors failed the size validation (#141). A playback-only DAC does not (#317).
+usb_advertises_capture() {
+    set -A bytes -- $(od -An -v -tx1 "$1/descriptors" 2>/dev/null)
+    i=0 streaming=0 audio=0 video=0
+    while [ "$i" -lt "${#bytes[@]}" ]; do
+        length=$((16#${bytes[i]}))
+        [ "$length" -gt 0 ] || break
+        case "${bytes[i + 1]}" in
+        04)
+            streaming=0
+            case "${bytes[i + 5]}:${bytes[i + 6]}" in
+            01:02) streaming=1 audio=1 ;;
+            01:*) audio=1 ;;
+            0e:*) video=1 ;;
+            esac
+            ;;
+        05)
+            [ "$streaming" = 1 ] && [ $(((16#${bytes[i + 2]}) & 128)) -ne 0 ] &&
+                [ $(((16#${bytes[i + 3]}) & 51)) -eq 1 ] && return 0
+            ;;
+        esac
+        i=$((i + length))
+    done
+    [ "$audio$video" = 11 ]
+}
+
 # A USB audio card whose probe ended with a control and no capture PCM (the webcam's descriptors failed
 # at the first probe) gets one step more of the list above each time this runs (#141), with the quirks
-# written to the driver first, and a card that has a capture PCM is left alone. A step that ends the
+# written to the driver first. A card that has a capture PCM, and one whose USB descriptors advertise
+# no audio input (a playback-only DAC, #317), are left alone. A step that ends the
 # card's life (the card number may change) is followed by the next look, 2 s later.
 reprobe_usb_audio() {
     apply_usb_quirks
@@ -281,6 +312,7 @@ reprobe_usb_audio() {
         [ -f "$card/usbid" ] || continue
         ls -d "$card"/pcm*c >/dev/null 2>&1 && continue
         interface=$(readlink -f "/sys/class/sound/card${card#/proc/asound/card}/device")
+        usb_advertises_capture "${interface%/*}" || continue
         for step in rebind_usb_audio authorize_usb_audio reload_usb_audio; do
             case "$reprobed" in *" ${card##*/}/$step "*) continue ;; esac
             reprobed="$reprobed ${card##*/}/$step "
