@@ -1289,6 +1289,12 @@ how long it slept. batterystats and `dumpsys suspend_control_internal` show them
   (`DeviceTuning`), and a USB controller that sleeps on battery keeps `power/wakeup` `enabled`. A closed lid keeps a docked laptop awake. A wake alarm
   (the lock screen's lock after timeout, a sync) wakes the PC without turning the screen on: the power button's
   `KEY_WAKEUP` after a resume goes out only when something else than the clock woke it (`kernel/patches/0016-*`). The firmware's ACPI companion of a device (`device:44` in `dmesg | grep "woken by"`) counts only when that device may wake the PC (`0038-*`, #286); the log names the device behind it.
+  When the lid, the power button or a sleep key sleeps the PC, it goes into deep doze at once, also on the charger
+  (`config_pcDeepIdleOnUserSleep` in `vendor/pc/ui`, read by `DeviceIdleController` in our `frameworks/base`), so
+  apps' wake alarms wait for the doze maintenance windows (the first after 1 hour, then 2, 4 and at most 6 hours
+  apart) instead of resuming the PC from S3 a few seconds after it slept (#323). Alarm clocks and the rate
+  limited allow-while-idle alarms still wake it. A sleep after the screen timeout keeps the normal doze, and
+  turning the screen on leaves deep doze as usual (after unlocking when the lock screen shows).
   The Wacom touch screen of the Lenovo IdeaPad Flex 5 14ARE05 (056A:5218) is reset on resume, since it answered
   all ones after S3 and touch stayed dead until the next resume (`kernel/patches/0017-*`, #136).
   A touch screen contact that never gets its release (the same screen, #136) no longer kills touch until the
