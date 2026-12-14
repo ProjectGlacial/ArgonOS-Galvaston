@@ -29,6 +29,23 @@ constexpr std::array<const char*, 1> kHidUsbClasses = {"03"};
 // meets a sleeping device, short enough for the USB controller to reach D3 before the PC sleeps.
 constexpr char kKeyboardAutosuspendMs[] = "3000";
 
+// The Mobile Demand Flex10A (Cherry Trail rugged laptop, #294): its keyboard dock is on USB, and its
+// controller cut the port power of the dock in D3cold, so the dock came back as a new device.
+constexpr char kDmiVendor[] = "/sys/class/dmi/id/sys_vendor";
+constexpr char kDmiProduct[] = "/sys/class/dmi/id/product_name";
+constexpr char kDockKeyboardId[] = "0603:0002";  // the dock's keyboard and touchpad, one composite
+
+bool isFlex10A() {
+    static const bool flex10a =
+            readValue(kDmiVendor) == "MobileDemand" && readValue(kDmiProduct) == "Flex10A";
+    return flex10a;
+}
+
+std::string readUsbId(const std::string& device) {
+    const std::string base = std::string(kUsbDevices) + "/" + device;
+    return readValue(base + "/idVendor") + ":" + readValue(base + "/idProduct");
+}
+
 template <size_t N>
 bool isOneOf(const std::string& usbClass, const std::array<const char*, N>& classes) {
     for (const char* each : classes) {
@@ -148,6 +165,8 @@ void DeviceTuning::addPciDevices(std::vector<Knob>& knobs) {
         knobs.push_back({base + "/power/control", {"auto"}, "on"});
         if (pciClass.rfind(kUsbControllerClass, 0) == 0) {
             knobs.push_back({base + "/power/wakeup", {"enabled"}, "enabled"});
+            // D3hot only: D3cold cuts the dock's port power and the dock re-enumerates (#294).
+            if (isFlex10A()) knobs.push_back({base + "/d3cold_allowed", {"0"}, "1"});
         }
     }
 }
@@ -175,6 +194,9 @@ void DeviceTuning::addUsbDevices(std::vector<Knob>& knobs) {
 void DeviceTuning::addUsbKeyboard(std::vector<Knob>& knobs, const std::string& entry,
                                   const std::vector<std::string>& entries) {
     const std::string base = std::string(kUsbDevices) + "/" + entry + "/power/";
+    // The dock sleeps as a whole and a touchpad move does not wake it. No usbcore quirk instead: it
+    // would turn remote wakeup off too.
+    if (isFlex10A() && readUsbId(entry) == kDockKeyboardId) return;
     if (!exists(base + "wakeup") || !hasKeyboardInterface(entry, entries)) return;
     knobs.push_back({base + "wakeup", {"enabled"}, "disabled"});
     knobs.push_back({base + "autosuspend_delay_ms", {kKeyboardAutosuspendMs}, "2000"});
