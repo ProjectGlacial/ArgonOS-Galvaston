@@ -1806,12 +1806,13 @@ Two more options sit next to it in Settings > System:
 - **Clock before the network icon** (`pc_clock_before_status`, 0 when unset, Single bar and Classic layout): the
   clock moves to the left of the status icons, so the status area reads clipboard, clock, network, notifications bell.
   SystemUI follows it live (`PcBarSettings.clockBeforeStatus`). Settings > System > Taskbar > Status area.
-- **Taskbar size** (`pc_taskbar_size`, 0 when unset, #248): 0 Normal, 1 Large (1.25x), 2 Larger (1.5x). Launcher3's
-  `PcBar` scales the bar's height, the app tiles and icons, the Start button, the divider and the navigation
-  buttons (`PcBarSize` holds the size to factor table); SystemUI's `PcBarSettings` scales the single bar's status
-  window and its contents, and `DisplayLayout` the taskbar height that maximized apps stop above. The taskbar
-  is made again on a change, SystemUI restarts like it does for the layout. The gap under a floating bar and the
-  bar's side margins stay the same. Settings > System > Taskbar.
+- **Taskbar size** (`pc_taskbar_size`, 0 when unset, #248): 0 Small (1x), 1 Medium (1.25x), 2 Large (1.5x); the labels
+  were Normal, Large and Larger before #346, the stored values did not change. Launcher3's `PcBar` scales the bar's
+  height, the app tiles and icons, the Start button, the divider and the navigation buttons (`PcBarSize` holds the
+  size to factor table); SystemUI's `PcBarSettings` scales the single bar's status window and its contents, and
+  `DisplayLayout` the taskbar height that maximized apps stop above. The taskbar is made again on a change, SystemUI
+  restarts like it does for the layout. The gap under a floating bar and the bar's side margins stay the same.
+  Settings > System > Taskbar.
 - **Separate panels** (`pc_separate_shade`, 0 when unset, Single bar and Classic layout): the status icons open
   the quick settings panel and the bell opens the notifications panel, each alone and highlighting only its own
   button, instead of one column of both from either button (`PcMergedShadeStartable` and the stacking in
@@ -1832,14 +1833,15 @@ Two more options sit next to it in Settings > System:
   `pc_bar_autohide`: `SettingsProvider` (database version 239) copies its value to both once, and keeps it. SystemUI
   restarts when either changes, and `PcBarCrashGuard` turns both off. Same screen as the layout (Settings > System >
   Taskbar).
-- **Transparency and blur** (`pc_ui_blur`, 1 when unset, #248): the taskbar, the top bar, the shade panels and the
-  app library are frosted, a translucent tone of the wallpaper palette (secondary, `system_accent2_50` at 80% in
-  light, `system_accent2_900` at 76% in dark) with only the screen behind each of them blurred (30 dp): a blur
-  region of the window (`BackgroundBlurDrawable`), never the whole screen, and the panels stay interactive. The
+- **Transparency and blur** (`pc_ui_blur`, 1 when unset, #248): the taskbar, the top bar, the shade panels, the app
+  library, the top bar's calendar and media popups and the clipboard panel (PcClipboard, #346) are frosted, a
+  translucent tone of the wallpaper palette (secondary, `system_accent2_50` at 60% on the bars and 70% on the panels
+  in light, `system_accent2_900` at 55% and 65% in dark) with only the screen behind each of them blurred (48 dp): a
+  blur region of the window (`BackgroundBlurDrawable`), never the whole screen, and the panels stay interactive. The
   lines and pills on a frosted bar are the text color, see through; the bar contents follow the theme. Opening the
-  shade no longer blurs and veils the whole screen on a PC (`isBlurredWallpaperOnShadeSupported` is false, no
-  overlay scrim). Off, everything is opaque as before. It needs `ro.surface_flinger.supports_background_blur=1`
-  (`device.mk`); Reduce blur effects (`disable_window_blurs`), battery saver and the thermal state pause it
+  shade no longer blurs and veils the whole screen on a PC (`isBlurredWallpaperOnShadeSupported` is false, no overlay
+  scrim). Off, everything is opaque as before. It needs `ro.surface_flinger.supports_background_blur=1` (`device.mk`);
+  Reduce blur effects (`disable_window_blurs`), battery saver and the thermal state pause it
   (`CrossWindowBlurListeners`). SystemUI (`PcBarSettings.glass`, `WindowRootViewBlurRepository`) and the launcher
   (`Modules.provideWindowBlurState`) follow it live; the taskbar is made again when it changes. Overview and folders
   follow the launcher's blur state too.
