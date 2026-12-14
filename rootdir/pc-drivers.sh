@@ -49,7 +49,9 @@ fi
 
 # Those devices again, now that their driver and the parts it loads by name are there: a driver that
 # gave up in its probe (a part missing then) or arrived after the device is bound by writing the device
-# to drivers_probe, as the SDIO ones above.
+# to drivers_probe, as the SDIO ones above. This runs once, from init's blocking exec in post-fs, before
+# anything unbinds a PCI device on purpose (the NVIDIA 3D controller below, pc-audio.sh's powered-off HDMI
+# audio, #27 #53 #277): a probe pass after those would bind them again.
 for device in /sys/bus/pci/devices/0000:*; do
     is_unbound_pci "$device" && echo "${device##*/}" > /sys/bus/pci/drivers_probe
 done
