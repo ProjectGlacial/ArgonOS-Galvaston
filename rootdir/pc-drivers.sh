@@ -14,6 +14,23 @@ grep -E '^alias (fs-|net-pf-|rtnl-link-|crypto-|nft-|nf-|ipt_|ip6t_|xt_|tcp-|bt-
 # then (a driver that loads late, a USB adapter plugged in later), Wi-Fi never turns on.
 /system/bin/modprobe -d $modules cfg80211
 
+# A PCI device whose driver ueventd could not load while it enumerated the devices (the module failed to
+# load that early, #322: a Broadcom BCM4356 with no wlan0, "LoadWithAliases was unable to load pci:...")
+# stays without a driver for the whole boot, and the kernel never offers it again. Load the driver by the
+# device's alias now, with the blocklist as ueventd has it. Display controllers stay out (the GPU setup
+# below and the composer depend on the order they bind in), and so does any device someone pinned to a
+# driver (vfio).
+is_unbound_pci() {
+    [ -e "$1/driver" ] && return 1
+    case "$(cat "$1/class" 2>/dev/null)" in 0x03*) return 1 ;; esac
+    case "$(cat "$1/driver_override" 2>/dev/null)" in "" | "(null)") return 0 ;; esac
+    return 1
+}
+for device in /sys/bus/pci/devices/0000:*; do
+    is_unbound_pci "$device" || continue
+    /system/bin/modprobe -b -q -d $modules "$(cat "$device/modalias")"
+done
+
 # Drivers that load a second module by name while they probe: ueventd loads them before init gives
 # the kernel its module loader back, so that request failed. Each part binds to the driver waiting
 # for it, the others stay unused.
@@ -29,6 +46,13 @@ if [ -d /sys/module/brcmfmac ]; then
         [ -e "$function" ] && [ ! -e "$function/driver" ] && echo "${function##*/}" > /sys/bus/sdio/drivers_probe
     done
 fi
+
+# Those devices again, now that their driver and the parts it loads by name are there: a driver that
+# gave up in its probe (a part missing then) or arrived after the device is bound by writing the device
+# to drivers_probe, as the SDIO ones above.
+for device in /sys/bus/pci/devices/0000:*; do
+    is_unbound_pci "$device" && echo "${device##*/}" > /sys/bus/pci/drivers_probe
+done
 
 # The BCM43602 (MacBook Pro 2013-2015) says its 2015 firmware does the WPA handshake itself, then never
 # reports the link as authorized: wpa_supplicant gave up after 10 s with a wrong-password error (#100).
