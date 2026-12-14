@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No activity: it runs once per person after each update that changes the default apps files, once to restore the accessibility shortcut default, and once to unpack eSpeak NG's voice data. -->
+<!-- No activity: it runs once per person after each update that changes the default apps files, and once to restore the accessibility shortcut default and set eSpeak NG as the default voice. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.lineageos.pcpreferredapps">
 
@@ -8,8 +8,6 @@
     <uses-permission android:name="android.permission.SET_PREFERRED_APPLICATIONS" />
     <!-- Signature level: puts the accessibility shortcut's default back when Android stored it empty. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
-    <!-- Signature level: opens eSpeak NG's voice data screen at boot, with no screen of ours in front. -->
-    <uses-permission android:name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
     <!-- Every app that opens a file type counts, to tell whether Android would ask. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 

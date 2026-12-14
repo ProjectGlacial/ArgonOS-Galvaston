@@ -1,0 +1,5 @@
+# eSpeak NG's voice data for every person, user 0 included (a11y/pc-espeak-voices.sh, root, no activity).
+# post-fs-data: /data is there, and the engine's service starts long after it. The script stays running, watching
+# for a new person or a first boot's app folder.
+on post-fs-data
+    exec_background - root root -- /system/bin/sh /product/bin/pc-espeak-voices.sh

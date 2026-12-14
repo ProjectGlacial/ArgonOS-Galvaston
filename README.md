@@ -2119,11 +2119,19 @@ Both are in `/product/app` (`PcBackTalk`, `PcEspeak`) and keep their upstream si
     service died with `UnsatisfiedLinkError: libttsespeak.so not found` ("eSpeak keeps stopping"). `fetch_a11y.sh` pulls
     `lib/x86_64/libttsespeak.so` out of the APK and `a11y.mk` copies it to `/product/app/PcEspeak/lib/x86_64/`.
   - Its voice data (`espeak-ng-data`, all languages including Russian), which it unpacks from its APK into its own
-    device protected storage only when its install screen (`DownloadVoiceData`) runs. Its service asks for that screen
-    from the background and Android refuses, so nobody ever saw it. At each person's first start (and after each
-    update of the app) `PcPreferredApps` opens that screen once; it unpacks in a second or two and closes by itself,
-    with no touch. Works on the live stick too. Clearing eSpeak NG's data in Settings removes the voice data until the
-    next update of the app: open eSpeak NG once to unpack it again.
+    device protected storage (`/data/user_de/<user>/com.reecedunn.espeak/app_voices/espeak-ng-data`, one copy per
+    user) only when its install screen (`DownloadVoiceData`) runs. Its service asks for that screen when the data is
+    missing or of another version, and Android starts no activity in the headless system user: in user 0 (the login
+    screen) that call threw "Cannot start activity ... for this user" and the service crashed at every boot, with no
+    voice. So nothing here starts that screen. `a11y/fetch_a11y.sh` pulls the data and its version out of the APK
+    (`res/t8.zip`, `res/KJ`) into `espeak-ng-data.tar` and `espeak-ng-data.version` (in `/product/etc/pc-espeak`), and
+    `a11y/pc-espeak-voices.sh`, started by init at `post-fs-data` as root (`pc-espeak-voices.rc`), copies the folder
+    into every user's storage that has none or has another version, with the app's owner and label, by renaming a
+    finished copy into place (the version file is the last to arrive). It runs before the engine on every boot, so a
+    system updated by OTA gets the data at its first boot, and it watches for a new person or a first boot's app
+    folder. Nothing is remembered between runs: what is on disk decides, so clearing eSpeak NG's data in Settings is
+    repaired at the next boot. Works on the live stick too. (SELinux is permissive for now: at enforcing, init needs
+    a rule to write `app_data_file`, which the platform's neverallow rules allow only to the app and `installd`.)
 - The Google apps edition hides both (`GAPPS_HIDDEN` in `addons/make_addon.py`), leaves the overlay off
   (`editions/overlay-config-google.xml`) and keeps TalkBack and Google's voice from the Googlebook image (#156).
 - The APKs are never in git. `a11y/fetch_a11y.sh` downloads the pinned releases (size and sha256 in the script) into the

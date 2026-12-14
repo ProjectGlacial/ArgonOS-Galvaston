@@ -3,7 +3,7 @@
 # vendor/pc-a11y-local.
 #   device/pc/pc_x86_64/a11y/fetch_a11y.sh
 # Nothing here is committed: the APKs live in vendor/pc-a11y-local, outside every git repository.
-# Needs curl, sha256sum and unzip. Run it before the build. Offline: with both verified APKs in place nothing is
+# Needs curl, sha256sum, unzip and tar. Run it before the build. Offline: with both verified APKs in place nothing is
 # downloaded. The APKs keep their upstream signatures (the build does not re-sign them).
 # PC_A11Y_DIR changes the output folder, PC_A11Y_CACHE the folder of the downloads.
 # The checks pin size and sha256: a mirror, a proxy or a replaced release cannot change what the image gets.
@@ -55,6 +55,32 @@ extractEspeakLib() {
     mv -f "$dest.tmp" "$dest"
 }
 
+# eSpeak NG keeps its voice data as a raw resource of the APK (res/t8.zip, the espeak-ng-data folder) and the version
+# of that data as another (res/KJ, a sha256 text): its install screen unpacks both into the engine's own storage
+# (app_voices/espeak-ng-data, with the version file in it) and the engine compares that file with the resource.
+# No activity may run in the headless system user, so pc-espeak-voices.sh (init, root) does the same unpacking
+# from this tar, which carries the folder with its version file, and from the copy of the version text next to it.
+# The names of the two resources are those of 1.52.0 (the pinned APK).
+extractEspeakData() {
+    local tar="$OUT/espeak-ng-data.tar" version="$OUT/espeak-ng-data.version"
+    [ "$tar" -nt "$OUT/espeak.apk" ] && [ "$version" -nt "$OUT/espeak.apk" ] && return 0
+    local stage
+    stage=$(mktemp -d "$OUT/.espeak-data.XXXXXX")
+    unzip -q "$OUT/espeak.apk" 'res/t8.zip' 'res/KJ' -d "$stage/apk"
+    unzip -q "$stage/apk/res/t8.zip" -d "$stage/data"
+    [ -s "$stage/data/espeak-ng-data/phondata" ] && [ -s "$stage/data/espeak-ng-data/en_dict" ] \
+        || { say "res/t8.zip of the eSpeak NG APK is not its voice data"; rm -rf "$stage"; return 1; }
+    grep -qx '[0-9a-f]\{64\}' "$stage/apk/res/KJ" \
+        || { say "res/KJ of the eSpeak NG APK is not its data version"; rm -rf "$stage"; return 1; }
+    cp "$stage/apk/res/KJ" "$stage/data/espeak-ng-data/version"
+    chmod -R u=rwX,go=rX "$stage/data"
+    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf "$tar.tmp" -C "$stage/data" espeak-ng-data
+    cp "$stage/apk/res/KJ" "$version.tmp"
+    mv -f "$tar.tmp" "$tar"
+    mv -f "$version.tmp" "$version"
+    rm -rf "$stage"
+}
+
 writeModule() {
     cat > "$OUT/Android.bp" <<BP
 // Written by device/pc/pc_x86_64/a11y/fetch_a11y.sh; local only, never committed.
@@ -92,5 +118,6 @@ mkdir -p "$OUT"
 fetchApk backtalk "$BACKTALK_URL" "$BACKTALK_SHA256"
 fetchApk espeak "$ESPEAK_URL" "$ESPEAK_SHA256"
 extractEspeakLib
+extractEspeakData
 writeModule
 say "ready: $OUT (BackTalk dev 70000535, eSpeak NG 1.52.0)"
