@@ -1641,6 +1641,11 @@ the requested rate and format). Apps that know the API use `AudioManager.setPref
 `persist.sys.pc.audio.usb_bitperfect`) does the same for every player: `patches/frameworks/av/0001` makes the audio
 policy give a media track on a USB output the bit-perfect path, with the track's own configuration, when the DAC has
 it. It applies from the next track. A player that sends a rate or format the DAC lacks is mixed as usual.
+While it is on, `patches/frameworks/av/0002` keeps the DAC's own volume at full scale on a bit-perfect output, so
+the volume keys do not change the signal. A player that opens its 24-bit tracks as float (Apple Music) is covered
+by `0003`: the DAC's 32-bit format at the track's own rate is used and AudioTrack converts the float samples to
+integers as the app writes them (lossless for 24-bit content). That needs the DAC to have 32-bit at that rate;
+otherwise the track is mixed as usual.
 `dumpsys media.audio_policy` shows the port under the `usb` module and the active choice under "Preferred mixer audio
 configuration".
 

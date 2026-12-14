@@ -1,0 +1,66 @@
+From 6536e94f7a75a9812fc5960e1ad387b449dd82c3 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Mon, 14 Dec 2026 08:10:56 -0400
+Subject: [PATCH 2/3] audioflinger: BitPerfectThread leaves the DAC's volume at
+ full scale when the system bit-perfect setting is on
+
+BitPerfectThread sends the bit-perfect track's final volume to the HAL, so
+the volume keys moved the DAC's own volume while the signal went out
+untouched: stepped jumps on some USB DACs, and mute at 0. With
+persist.sys.pc.audio.usb_bitperfect on, the thread now keeps the HAL volume at
+full scale as the output turns bit-perfect. With the property off nothing
+changes.
+
+Change-Id: I3c1f0a7d5b2e49a6b8d1e0f7a4c9b6d2e5f81a03
+---
+ services/audioflinger/Threads.cpp | 12 +++++++++++-
+ services/audioflinger/Threads.h   |  2 ++
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/services/audioflinger/Threads.cpp b/services/audioflinger/Threads.cpp
+index 43c634e..d430d7b 100644
+--- a/services/audioflinger/Threads.cpp
++++ b/services/audioflinger/Threads.cpp
+@@ -11984,6 +11984,7 @@ PlaybackThread::mixer_state BitPerfectThread::prepareTracks_l(
+     // If there is only one active track and it is bit-perfect, enable tee buffer.
+     float volumeLeft = 1.0f;
+     float volumeRight = 1.0f;
++    const bool wasBitPerfect = mIsBitPerfect;
+     if (sp<IAfTrack> bitPerfectTrack = getTrackToStreamBitPerfectly_l();
+         bitPerfectTrack != nullptr) {
+         const int trackId = bitPerfectTrack->id();
+@@ -11992,8 +11993,17 @@ PlaybackThread::mixer_state BitPerfectThread::prepareTracks_l(
+         mAudioMixer->setParameter(
+                     trackId, AudioMixer::TRACK, AudioMixer::TEE_BUFFER_FRAME_COUNT,
+                     (void *)(uintptr_t)mNormalFrameCount);
+-        bitPerfectTrack->getFinalVolume(&volumeLeft, &volumeRight);
+         mIsBitPerfect = true;
++        if (!wasBitPerfect) {
++            // pc (#317): with Settings > Sound > Bit-perfect USB audio on, the volume keys leave
++            // the signal alone: the DAC's own volume stays at full scale instead of following the
++            // track's volume (-50% on the first step and mute at 0 on some DACs). Decided as the
++            // output turns bit-perfect, not on every mix cycle.
++            mPassVolumeToHal = !property_get_bool("persist.sys.pc.audio.usb_bitperfect", false);
++        }
++        if (mPassVolumeToHal) {
++            bitPerfectTrack->getFinalVolume(&volumeLeft, &volumeRight);
++        }
+     } else {
+         mIsBitPerfect = false;
+         // No need to copy bit-perfect data directly to sink buffer given there are multiple tracks
+diff --git a/services/audioflinger/Threads.h b/services/audioflinger/Threads.h
+index a60c886..baa27b2 100644
+--- a/services/audioflinger/Threads.h
++++ b/services/audioflinger/Threads.h
+@@ -2566,6 +2566,8 @@ private:
+ 
+     // These variables are only accessed on the threadLoop; hence need no mutex.
+     bool mIsBitPerfect GUARDED_BY(ThreadBase_ThreadLoop) = false;
++    // pc (#317): whether the track's volume goes to the HAL (AOSP) or the HAL stays at full scale.
++    bool mPassVolumeToHal GUARDED_BY(ThreadBase_ThreadLoop) = true;
+     float mVolumeLeft GUARDED_BY(ThreadBase_ThreadLoop) = 0.f;
+     float mVolumeRight GUARDED_BY(ThreadBase_ThreadLoop) = 0.f;
+ };
+-- 
+2.56.1
+

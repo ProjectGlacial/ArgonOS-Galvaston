@@ -1,0 +1,292 @@
+From 918cac9fabf59a2046817fe2168e10e8eb2b5b3c Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Mon, 14 Dec 2026 08:10:56 -0400
+Subject: [PATCH 3/3] audiopolicy: float tracks on a USB DAC are bit-perfect in
+ the DAC's 32-bit format
+
+Apple Music opens its 24-bit tracks as PCM_FLOAT, which no DAC profile has,
+so with the system bit-perfect setting on they fell back to the mixer, which
+resampled them. For a float media track on a USB DAC the policy now makes the
+bit-perfect info with PCM_32_BIT at the track's own rate and channels, when the
+DAC has it, and the track is created in that format: getOutputForAttr returns
+the format, and AudioFlinger reports the bit-perfect track to AudioTrack in
+the track flags. AudioTrack converts the float samples to 32-bit integers in
+place as the app releases them (lossless for 24-bit content, same frame
+size). A static float track on such an output is refused, as the app writes
+its memory itself.
+
+Change-Id: I8a2d6e41c9f05b37a1d4c8e2b6f0937d5a1c4e82
+---
+ media/libaudioclient/AudioSystem.cpp          |  5 ++
+ media/libaudioclient/AudioTrack.cpp           | 11 ++++
+ .../libaudioclient/include/media/AudioTrack.h |  1 +
+ services/audioflinger/AudioFlinger.cpp        | 10 +++
+ services/audioflinger/Threads.cpp             |  6 ++
+ .../managerdefault/AudioPolicyManager.cpp     | 62 ++++++++++++++++---
+ .../managerdefault/AudioPolicyManager.h       | 15 +++++
+ .../service/AudioPolicyInterfaceImpl.cpp      |  3 +
+ 8 files changed, 105 insertions(+), 8 deletions(-)
+
+diff --git a/media/libaudioclient/AudioSystem.cpp b/media/libaudioclient/AudioSystem.cpp
+index 472440c..9a05857 100644
+--- a/media/libaudioclient/AudioSystem.cpp
++++ b/media/libaudioclient/AudioSystem.cpp
+@@ -1358,6 +1358,11 @@ status_t AudioSystem::getOutputForAttr(audio_attributes_t* attr,
+             responseAidl.secondaryOutputs, aidl2legacy_int32_t_audio_io_handle_t));
+     *isSpatialized = responseAidl.isSpatialized;
+     *isBitPerfect = responseAidl.isBitPerfect;
++    if (responseAidl.isBitPerfect) {
++        // pc (#317): the policy can ask for the DAC's integer format instead of a float one.
++        config->format = VALUE_OR_RETURN_STATUS(aidl2legacy_AudioFormatDescription_audio_format_t(
++                responseAidl.configBase.format));
++    }
+     *attr = VALUE_OR_RETURN_STATUS(
+             aidl2legacy_AudioAttributes_audio_attributes_t(responseAidl.attr));
+ 
+diff --git a/media/libaudioclient/AudioTrack.cpp b/media/libaudioclient/AudioTrack.cpp
+index 2b0c8ee..2b2ca6f 100644
+--- a/media/libaudioclient/AudioTrack.cpp
++++ b/media/libaudioclient/AudioTrack.cpp
+@@ -1942,6 +1942,11 @@ status_t AudioTrack::createTrack_l()
+     mAfFormat = output.afFormat;
+     mAfLatency = output.afLatencyMs;
+     mAfTrackFlags = output.afTrackFlags;
++    // pc (#317): a float track the policy made bit-perfect on a 32-bit integer output: the samples
++    // are converted as the app releases them, see releaseBuffer().
++    mConvertsFloatToInt32 = mFormat == AUDIO_FORMAT_PCM_FLOAT
++            && mAfFormat == AUDIO_FORMAT_PCM_32_BIT
++            && (mAfTrackFlags & AUDIO_OUTPUT_FLAG_BIT_PERFECT) != 0;
+ 
+     mLatency = mAfLatency + (1000LL * mFrameCount) / mSampleRate;
+ 
+@@ -2293,6 +2298,12 @@ void AudioTrack::releaseBuffer(const Buffer* audioBuffer)
+                 __func__, audioBuffer->sequence, mSequence);
+         return;
+     }
++    if (mConvertsFloatToInt32) {
++        // Lossless for 24-bit content, and in place: both formats are 4 bytes a sample.
++        memcpy_to_i32_from_float(static_cast<int32_t*>(audioBuffer->raw),
++                static_cast<const float*>(audioBuffer->raw),
++                stepCount * (mFrameSize / sizeof(float)));
++    }
+     mReleased += stepCount;
+     mInUnderrun = false;
+     mProxyObtainBufferRef->releaseBuffer(&buffer);
+diff --git a/media/libaudioclient/include/media/AudioTrack.h b/media/libaudioclient/include/media/AudioTrack.h
+index a8af1b8..ad9c532 100644
+--- a/media/libaudioclient/include/media/AudioTrack.h
++++ b/media/libaudioclient/include/media/AudioTrack.h
+@@ -1313,6 +1313,7 @@ public:
+     uint32_t                mAfChannelCount;        // AudioFlinger channel count
+     audio_format_t          mAfFormat;              // AudioFlinger format
+     audio_output_flags_t    mAfTrackFlags;          // AudioFlinger track flags
++    bool                    mConvertsFloatToInt32 = false;  // pc (#317), see releaseBuffer()
+ 
+     // constant after constructor or set()
+     audio_format_t          mFormat;                // as requested by client, not forced to 16-bit
+diff --git a/services/audioflinger/AudioFlinger.cpp b/services/audioflinger/AudioFlinger.cpp
+index b37dc6f..839cd4c 100644
+--- a/services/audioflinger/AudioFlinger.cpp
++++ b/services/audioflinger/AudioFlinger.cpp
+@@ -1065,6 +1065,7 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
+     audio_io_handle_t effectThreadId = AUDIO_IO_HANDLE_NONE;
+     std::vector<int> effectIds;
+     audio_attributes_t localAttr = input.attr;
++    const audio_format_t requestedFormat = input.config.format;
+ 
+     AttributionSourceState adjAttributionSource;
+     pid_t callingPid = IPCThreadState::self()->getCallingPid();
+@@ -1099,6 +1100,15 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
+         ALOGE("createTrack() getOutputForAttr() return error %d or invalid output handle", lStatus);
+         goto Exit;
+     }
++    // pc (#317): the policy asked for another format (a float track on a bit-perfect USB output is
++    // created in the DAC's integer format). AudioTrack converts what the app writes, but not what
++    // an app puts in a static track's own memory.
++    if (input.config.format != requestedFormat && input.sharedBuffer != nullptr) {
++        ALOGE("createTrack() static track cannot be converted from format %#x to %#x",
++              requestedFormat, input.config.format);
++        lStatus = BAD_VALUE;
++        goto Exit;
++    }
+     // client AudioTrack::set already implements AUDIO_STREAM_DEFAULT => AUDIO_STREAM_MUSIC,
+     // but if someone uses binder directly they could bypass that and cause us to crash
+     if (uint32_t(streamType) >= AUDIO_STREAM_CNT) {
+diff --git a/services/audioflinger/Threads.cpp b/services/audioflinger/Threads.cpp
+index d430d7b..4dae955 100644
+--- a/services/audioflinger/Threads.cpp
++++ b/services/audioflinger/Threads.cpp
+@@ -2907,6 +2907,12 @@ sp<IAfTrack> PlaybackThread::createTrack_l(
+                                    AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD | AUDIO_OUTPUT_FLAG_DIRECT);
+         }
+         *afTrackFlags = trackFlags;
++        if (isBitPerfect) {
++            // pc (#317): tells AudioTrack its samples go to the sink untouched, in this thread's
++            // format, so a float track converts them to it.
++            *afTrackFlags = static_cast<audio_output_flags_t>(
++                    trackFlags | AUDIO_OUTPUT_FLAG_BIT_PERFECT);
++        }
+ 
+         track = IAfTrack::create(this, client, streamType, attr, sampleRate, format,
+                           channelMask, frameCount,
+diff --git a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+index e20c738..0672946 100644
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+@@ -1578,6 +1578,12 @@ status_t AudioPolicyManager::getOutputForAttrInt(
+                 return BAD_VALUE;
+             }
+ 
++            if (isFormatConvertedByClient(info, uid, clientConfig)) {
++                // pc (#317): the client converts its float samples to the DAC's integer format
++                // (AudioTrack::releaseBuffer), so the track is created in that format.
++                config->format = info->getConfigBase().format;
++            }
++
+             if (info != nullptr && info->getUid() == uid &&
+                 info->configMatches(*config) &&
+                 (mEngine->getPhoneState() != AUDIO_MODE_NORMAL ||
+@@ -1594,6 +1600,10 @@ status_t AudioPolicyManager::getOutputForAttrInt(
+                 flags, isSpatialized, info, resultAttr->flags & AUDIO_FLAG_MUTE_HAPTIC);
+         // The client will be active if the client is currently preferred mixer owner and the
+         // requested configuration matches the preferred mixer configuration.
++        const audio_config_base_t routedConfig = {.sample_rate = config->sample_rate,
++            .channel_mask = config->channel_mask,
++            .format = config->format,
++        };
+         *isBitPerfect = (info != nullptr
+                 && info->isBitPerfect()
+                 && info->getUid() == uid
+@@ -1601,7 +1611,7 @@ status_t AudioPolicyManager::getOutputForAttrInt(
+                 // When bit-perfect output is selected for the preferred mixer attributes owner,
+                 // only need to consider the config matches.
+                 && mOutputs.valueFor(*output)->isConfigurationMatched(
+-                        clientConfig, AUDIO_OUTPUT_FLAG_NONE));
++                        routedConfig, AUDIO_OUTPUT_FLAG_NONE));
+ 
+         if (*isBitPerfect) {
+             *flags = (audio_output_flags_t)(*flags | AUDIO_OUTPUT_FLAG_BIT_PERFECT);
+@@ -5449,6 +5459,42 @@ sp<IOProfile> AudioPolicyManager::findDynamicProfileForMixerAttributes(
+ // pc (#317): persist.sys.pc.audio.usb_bitperfect is Settings > Sound > Bit-perfect USB audio.
+ static const char* const kSystemBitPerfectProperty = "persist.sys.pc.audio.usb_bitperfect";
+ 
++// pc (#317): float tracks (Apple Music opens its 24-bit tracks as PCM_FLOAT) cannot be bit-perfect
++// as such, a DAC takes integers. AudioTrack converts them on the client side, which is lossless
++// when the DAC has the integer format at the track's own rate: a float holds 24 bits, and the
++// 32-bit samples have the same frame size as the float ones, so the client's buffers keep their
++// layout. The table is the formats AudioTrack::releaseBuffer converts.
++static const std::map<audio_format_t, audio_format_t> kClientConvertedFormats = {
++        {AUDIO_FORMAT_PCM_FLOAT, AUDIO_FORMAT_PCM_32_BIT},
++};
++
++audio_config_base_t AudioPolicyManager::findSystemBitPerfectConfig(
++        const sp<DeviceDescriptor>& device, const audio_config_base_t& clientConfig) const {
++    const auto converted = kClientConvertedFormats.find(clientConfig.format);
++    if (converted == kClientConvertedFormats.end()) {
++        return clientConfig;
++    }
++    audio_config_base_t config = clientConfig;
++    config.format = converted->second;
++    const bool isSupported = findDynamicProfileForMixerAttributes(
++            device, config, AUDIO_OUTPUT_FLAG_BIT_PERFECT) != nullptr;
++    return isSupported ? config : clientConfig;
++}
++
++bool AudioPolicyManager::isFormatConvertedByClient(const sp<PreferredMixerAttributesInfo>& info,
++                                                   uid_t uid,
++                                                   const audio_config_base_t& clientConfig) {
++    if (info == nullptr || !info->isSystemDefault() || info->getUid() != uid) {
++        return false;
++    }
++    const audio_config_base_t& infoConfig = info->getConfigBase();
++    const auto converted = kClientConvertedFormats.find(clientConfig.format);
++    return converted != kClientConvertedFormats.end()
++            && converted->second == infoConfig.format
++            && infoConfig.sample_rate == clientConfig.sample_rate
++            && infoConfig.channel_mask == clientConfig.channel_mask;
++}
++
+ void AudioPolicyManager::updateSystemBitPerfectInfo(const sp<DeviceDescriptor>& device,
+                                                     const audio_attributes_t& attr, uid_t uid,
+                                                     const audio_config_base_t& clientConfig,
+@@ -5478,8 +5524,9 @@ void AudioPolicyManager::updateSystemBitPerfectInfo(const sp<DeviceDescriptor>&
+             && audio_is_output_channel(clientConfig.channel_mask)
+             && mEngine->getPhoneState() == AUDIO_MODE_NORMAL;
+     const audio_output_flags_t flags = AUDIO_OUTPUT_FLAG_BIT_PERFECT;
++    const audio_config_base_t config = findSystemBitPerfectConfig(device, clientConfig);
+     const sp<IOProfile> profile = isEligible
+-            ? findDynamicProfileForMixerAttributes(device, clientConfig, flags) : nullptr;
++            ? findDynamicProfileForMixerAttributes(device, config, flags) : nullptr;
+     if (profile == nullptr) {
+         // Turned off, or the DAC does not take this configuration: the track is mixed as usual.
+         if (current != nullptr) {
+@@ -5491,12 +5538,12 @@ void AudioPolicyManager::updateSystemBitPerfectInfo(const sp<DeviceDescriptor>&
+         return;
+     }
+     const audio_mixer_attributes_t mixerAttributes = {
+-            .config = clientConfig,
++            .config = config,
+             .mixer_behavior = AUDIO_MIXER_BEHAVIOR_BIT_PERFECT,
+     };
+-    if (current != nullptr && current->getUid() == uid && current->getConfigBase().format == clientConfig.format &&
+-            current->getConfigBase().channel_mask == clientConfig.channel_mask &&
+-            current->getConfigBase().sample_rate == clientConfig.sample_rate) {
++    if (current != nullptr && current->getUid() == uid && current->getConfigBase().format == config.format &&
++            current->getConfigBase().channel_mask == config.channel_mask &&
++            current->getConfigBase().sample_rate == config.sample_rate) {
+         return;
+     }
+     const auto info = sp<PreferredMixerAttributesInfo>::make(
+@@ -5508,8 +5555,7 @@ void AudioPolicyManager::updateSystemBitPerfectInfo(const sp<DeviceDescriptor>&
+         }
+     }
+     ALOGD("%s: bit-perfect default for uid %d on port %d, rate %u format %#x channels %#x",
+-          __func__, uid, portId, clientConfig.sample_rate, clientConfig.format,
+-          clientConfig.channel_mask);
++          __func__, uid, portId, config.sample_rate, config.format, config.channel_mask);
+ }
+ 
+ status_t AudioPolicyManager::setPreferredMixerAttributes(
+diff --git a/services/audiopolicy/managerdefault/AudioPolicyManager.h b/services/audiopolicy/managerdefault/AudioPolicyManager.h
+index aee66a9..6c2639e 100644
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.h
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.h
+@@ -1527,6 +1527,21 @@ private:
+          * for the configuration the app's track asks for, when the DAC has it. The app's own
+          * preferred mixer attributes and a bit-perfect session in progress are left alone.
+          */
++        /**
++         * pc (#317): the configuration the system bit-perfect info gets for a track asking for
++         * clientConfig: the same, or with the DAC's integer format for a float track, when the DAC
++         * has it at the track's rate and channels.
++         */
++        audio_config_base_t findSystemBitPerfectConfig(const sp<DeviceDescriptor>& device,
++                                                       const audio_config_base_t& clientConfig) const;
++
++        /**
++         * pc (#317): whether the info is the system bit-perfect default made for this uid's float
++         * track, so the client converts it to the info's integer format.
++         */
++        static bool isFormatConvertedByClient(const sp<PreferredMixerAttributesInfo>& info,
++                                              uid_t uid, const audio_config_base_t& clientConfig);
++
+         void updateSystemBitPerfectInfo(const sp<DeviceDescriptor>& device,
+                                         const audio_attributes_t& attr, uid_t uid,
+                                         const audio_config_base_t& clientConfig,
+diff --git a/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp b/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
+index 9917334..4202aca 100644
+--- a/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
++++ b/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
+@@ -517,6 +517,9 @@ Status AudioPolicyService::getOutputForAttr(const media::audio::common::AudioAtt
+                                                        legacy2aidl_audio_io_handle_t_int32_t));
+         _aidl_return->isSpatialized = isSpatialized;
+         _aidl_return->isBitPerfect = isBitPerfect;
++        // pc (#317): a bit-perfect float track can be created in the DAC's integer format.
++        _aidl_return->configBase.format = VALUE_OR_RETURN_BINDER_STATUS(
++                legacy2aidl_audio_format_t_AudioFormatDescription(config.format));
+         _aidl_return->attr = VALUE_OR_RETURN_BINDER_STATUS(
+                 legacy2aidl_audio_attributes_t_AudioAttributes(attr));
+     } else {
+-- 
+2.56.1
+
