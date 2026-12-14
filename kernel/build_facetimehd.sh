@@ -17,7 +17,7 @@ CLANG=${KERNEL_CLANG:-$TOP/prebuilts/clang/host/linux-x86/clang-r596125/bin}
 JOBS=${KERNEL_JOBS:-$(nproc)}
 URL=${FACETIMEHD_URL:-https://github.com/mateusseiboth/facetimehd.git}
 # master of 2026-11-20 (merge of PR 364).
-COMMIT=4159eef064e4170cbd94fd6c633cbd04bf589c4d
+COMMIT=307cc38866ef7c7140b078017835a557235aa451
 # As in build_kernel.sh: an unset LOCALVERSION makes the release end in "-dirty".
 export LOCALVERSION=
 WORK=$OUT/facetimehd
