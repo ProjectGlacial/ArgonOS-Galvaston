@@ -1035,6 +1035,16 @@ and `PM: active wakeup source: ...`), the line `woken by no device` never gave.
   board name from the DMI) make the two drivers ask for those names, and only on that board: other BCM43455 and
   BCM4345C0 machines keep their own NVRAM (EFI or a file) and patch. Without the NVRAM brcmfmac stops with
   `HT Avail timeout` and there is no `wlan0` (#294).
+  **Broadcom Bluetooth patches** (`.hcd`): a Broadcom combo chip with no patch in `/vendor/firmware/brcm` works as
+  Low Energy only (classic scan finds nothing). linux-firmware has only `BCM-0a5c-6410.hcd`. The MateBook HZ-W19's
+  BCM4356A2 (USB `0a5c:6420`, #322) gets `BCM4356A2-0a5c-6420.hcd` (build 0293) from the local `vendor/pc-bt-local`,
+  taken from [winterheart/broadcom-bt-firmware](https://github.com/winterheart/broadcom-bt-firmware) at commit
+  `f326999656515a0749258dfefb7cc6731e9933d5`, sha256
+  `1de8298472cc7fa7b794b51fb639d309bbcaf0082c6fa1fea3fa62713098f65a`. Broadcom's license lets the file be used only
+  with Broadcom products and does not allow redistribution, so it is kept out of this public repository (private
+  buildkit, with the license text next to it). Another PID's patch must not stand in for it: the 13d3:3485 one hangs
+  this controller.
+
   **License of `wl`**: Broadcom's Software License Agreement (`lib/LICENSE.txt` in the tarball, shipped as
   `/vendor/etc/licenses/broadcom-wl/LICENSE.txt`) lets anyone distribute the software "complete, unmodified and
   only for use with a Broadcom Product", under that agreement and with a copy of it, and makes the distributor

@@ -139,6 +139,12 @@ PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/bluetooth/firmware/LICENCE.cypress:$(TARGET_COPY_OUT_VENDOR)/etc/licenses/cypress-bt/LICENCE.cypress
 PRODUCT_PACKAGES += $(if $(PC_FIRMWARE_LINKS_BP),pc_firmware_links)
 
+# Broadcom Bluetooth patches that linux-firmware does not have (#322: BCM4356A2, USB 0a5c:6420, build 0293, from
+# winterheart/broadcom-bt-firmware). Broadcom's WIDCOMM license gives no right to redistribute them, so they live in
+# the local vendor/pc-bt-local (never pushed): builds without it simply lack those patches and the controller
+# stays on its ROM code (Low Energy only, no classic scan).
+$(call inherit-product-if-exists, vendor/pc-bt-local/bt_firmware.mk)
+
 # Broadcom's wl (kernel/build_wl.sh) comes with a license that has to accompany every copy of it.
 PC_KERNEL_OUT ?= out/kernel-pc
 PC_WL_LICENSE := $(firstword $(wildcard $(PC_KERNEL_OUT)/modules-install/lib/modules/*/extra/wl-LICENSE.txt))
