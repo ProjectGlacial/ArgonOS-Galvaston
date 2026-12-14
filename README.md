@@ -2333,3 +2333,11 @@ Overview): `AppCloseRequest` (frameworks/base) sends it instead of removing the 
 it, so a save prompt does not make it vanish. An app silent for 8 s gets a "not responding" dialog with Close app and
 Wait (Close app ends the app through pc-containerd's `kill`, or `pc-x11-kill` for an X11 app). Only system apps that declare `org.lineageos.window.PROPERTY_HANDLES_CLOSE_REQUEST` are handled this way; other
 apps are removed as before. The shortcut is listed in the shortcuts helper (Meta+/).
+
+## Windows keys
+
+- **Win+V** opens or closes the clipboard history panel, like a click on the status bar's clipboard button (a PC
+  key gesture, `KEY_GESTURE_TYPE_TOGGLE_CLIPBOARD_HISTORY`, handled by SystemUI's `ClipboardHistoryShortcut`, #347).
+- **Win+A** opens quick settings (#347). Both are listed in the shortcuts helper (Meta+/).
+- **Copilot key** (Meta+Shift+F23): opens the assistant, or the assistant choice in Settings when no assistant app is
+  set (`PhoneWindowManager`, #347). It no longer turns the built-in touchpad off (`PcTouchpadToggleController`, #345).
