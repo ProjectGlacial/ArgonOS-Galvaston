@@ -114,7 +114,7 @@ two that live outside the Android tree).
 
 | Project | What it is |
 | --- | --- |
-| [frameworks/base](https://github.com/mateusseiboth/android_frameworks_base) | The desktop: status bar with media chip (title, previous, play, next, close), clipboard button, notification cards, windows, task bar, Single bar, lid and power button behavior (SystemUI, WM Shell and the window manager). |
+| [frameworks/base](https://github.com/mateusseiboth/android_frameworks_base) | The desktop: status bar with media chip (equalizer and title, a click opens the media player), clipboard button, notification cards, windows, task bar, Single bar, lid and power button behavior (SystemUI, WM Shell and the window manager). |
 | [Launcher3](https://github.com/mateusseiboth/android_packages_apps_Launcher3) | The desktop (icons, files and apps dropped on it, Linux apps), app list and task bar, icon packs and per-app icon and name editing. |
 | [vendor/pc/ui](https://github.com/mateusseiboth/android_vendor_pc_ui) | The desktop's overlays and feature flags. |
 | [Settings](https://github.com/mateusseiboth/android_packages_apps_Settings) | Settings for a computer: monitors, battery only when there is one, remote desktop, Power (profile, turbo, idle states, power limits, fan curve, power button), Single bar, Root access, ad blocking and the network manager's pages, and Adaptive brightness only on a PC with a light sensor. |
@@ -1732,7 +1732,8 @@ packages/apps/PcRoot/README.md.
 ## Desktop
 
 On top of the base system, the desktop is made by `vendor/pc/ui` and the `pc` branches of frameworks/base
-and Launcher3: a status bar with a media chip (title, previous, play or pause, next, close), a clipboard
+and Launcher3: a status bar with a media chip (an equalizer in the album's color and the title; a click
+opens the Pulse media player, which the notifications shade shows too, not quick settings), a clipboard
 history button and notification cards at the top end; a taskbar with All Apps panel; a desktop with icons,
 files and apps dropped on it; the power button set in Settings > System > Power (sleep, power menu, shut down).
 Settings > System > Keyboard has **Show on-screen keyboard**, which opens it even with a physical keyboard connected
