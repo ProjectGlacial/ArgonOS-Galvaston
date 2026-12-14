@@ -1,0 +1,30 @@
+From: LineageOS for PCs (issue #322)
+Subject: [PATCH] platform/x86: intel-hid: the Huawei MateBook HZ-W19 has a 5-button array
+
+The volume rocker of the Huawei MateBook 2016 (HZ-W19) is wired to the Intel
+HID 5-button array. intel-hid does not create that device unless
+enable_5_button_array is set or the machine is in button_array_table, so the
+rocker did nothing (kernel bugzilla 197337). Add the machine to the table
+instead of setting the parameter everywhere: on some machines the array
+duplicates the events of intel-vbtn.
+
+The entry matches the product name only, since the reporter gave the vendor
+without its exact spelling.
+
+---
+diff --git a/drivers/platform/x86/intel/hid.c b/drivers/platform/x86/intel/hid.c
+--- a/drivers/platform/x86/intel/hid.c
++++ b/drivers/platform/x86/intel/hid.c
+@@ -165,6 +165,12 @@
+ 			DMI_MATCH(DMI_PRODUCT_NAME, "HP ProBook x360 440 G1"),
+ 		},
+ 	},
++	{
++		.ident = "Huawei MateBook 2016 (HZ-W19)",
++		.matches = {
++			DMI_MATCH(DMI_PRODUCT_NAME, "HZ-W19"),
++		},
++	},
+ 	{ }
+ };
+ 
