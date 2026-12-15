@@ -330,7 +330,8 @@ keeps the previous system behind the GRUB entry "previous system". The format is
     patches/          patch images for one build, written by System updates
     metadata/pc-logs/ logs of the last three boots: boot-1 is the latest (kernel.txt, logcat.txt);
                       after a kernel panic, the crashed boot's pstore/ holds its last kernel messages
-                      (efi_pstore is on; the next boot copies it and frees the firmware's variables)
+                      (efi_pstore is on; the next boot copies it and frees the firmware's variables);
+                      acpi/ holds the firmware's DSDT and SSDTs
 ```
 
 On UEFI the installer puts shim, MokManager and GRUB in `EFI/LineageOS/` on the ESP (`shimx64.efi`,
@@ -637,6 +638,11 @@ system, so a boot that never reaches the screen is still logged. They belong to 
 the "pc" screen (`kernel/patches/0007`: the reason in plain words, the function it happened in, the process, the
 computer, the last kernel messages in colors and a capybara in ASCII when there is room) and is kept: `efi_pstore` is on, and the next boot copies `/sys/fs/pstore` to the
 crashed boot's `pstore/` and deletes it. On the live ISO the logs go to a folder on the stick's partition.
+`pc-bootlog.sh` also copies the firmware's ACPI tables that describe the devices (the DSDT and every SSDT, dynamic ones
+as `dynamic_ssdtN.dat`) to `metadata/pc-logs/acpi/` at each start, named as `acpidump -b` names them (`dsdt.dat`,
+`ssdt1.dat`), so `iasl -d` decompiles them; Diagnostics puts them in its zip unchanged (`acpi/`). Only root can read
+`/sys/firmware/acpi/tables`, and other tables are left out (MSDM holds a Windows key). A sleep that hangs is traced
+with the sleep trace (see "Sleep trace").
 
 A live ISO written as is (a raw copy, from a phone for example) is read-only, so it cannot hold its own
 logs. When `pc-init` cannot remount the stick read-write, it looks for **another removable disk** (USB stick or
@@ -866,6 +872,34 @@ Android's suspend service `/sys/kernel/wakeup_reasons/`: `last_resume_reason` na
 for a wakeup IRQ, `-1 acpi_rtc_alarm` or `-1 acpi_power_button` for an S3 wake through an ACPI fixed event,
 `Abort: Pending Wakeup Sources: ...` or `Abort: Device ... failed to suspend` for a sleep cut short) and `last_suspend_time`
 how long it slept. batterystats and `dumpsys suspend_control_internal` show them (#323, #326).
+
+**Sleep trace** (#326), for a PC that freezes while it goes to sleep or wakes up. Nothing of such a hang reaches the
+logs (userspace is frozen first), there is no panic for pstore, and the device suspend watchdog only fires for a driver
+callback that never returns. Turned on with **Diagnostics > Logs > Sleep trace** or
+`setprop persist.sys.pc.pm_trace true` (SELinux type `pc_sleep_settings_prop`, set by Diagnostics; off when unset),
+`pc-wakeup.sh pm_trace` writes `1` to the kernel's `/sys/power/pm_trace` (`CONFIG_PM_TRACE_RTC`): every device suspend
+and resume step then writes a hash of the device and of the source line into the CMOS RTC, the one thing a hard reset
+keeps, and the boot's log folder gets `pm-trace.on`. On the next boot the kernel reads the RTC back
+(`PM:   Magic number: user:file:device`, then `PM:   hash matches drivers/base/power/main.c:<line>` and
+`<bus> <device>: hash matches` for built-in devices), and `pc-wakeup.sh` at `sys.boot_completed` writes
+`boot-2/pm-trace.txt` (in the Diagnostics zip) and the same lines to logcat as `pc-pm-trace`: whether that boot's last
+logged sleep step was `PM: suspend entry` with no `PM: suspend exit` after it (it stopped in that sleep or wake) or
+the sleep finished (then the hash is that wake's last step and names no fault), the kernel's lines from
+`boot-1/kernel.txt`, and the drivers in `/sys/power/pm_trace_dev_match` (it also covers modules, loaded after the
+kernel's own check). The source line tells whether the device was inside its callback (the line of `TRACE_DEVICE`) or had
+finished it (the line of `TRACE_RESUME(error)`/`TRACE_SUSPEND(error)`: the hang came after it). Only while the trace was
+on: with it off the RTC holds the time, and a time read as a hash matches some device by chance (`msr msr0`,
+`acpi SMBUS:00` on a MacBook Pro 11,1).
+What it costs, hence off by default: devices suspend one at a time (`pm_trace` turns async suspend off), so sleep
+and wake are slower, which can also hide a race; and the RTC holds the hash instead of the time. The kernel then
+counts no time spent asleep: `kernel/patches/0053-*` stops `rtc_resume()` from reading the hash as a date, which moved
+the clock, and `CLOCK_BOOTTIME`, forward by up to decades whenever the hash read as a later date. After each wake
+the kernel logs `Possible incorrect RTC due to pm_trace`, and `pc_pm_trace_clock` (`pc-wakeup.sh clock`, started and
+stopped with the property) asks for the network time (`cmd network_time_update_service force_refresh`, every 30 s for
+10 minutes until there is a network); with automatic date and time on, the time detector sets the clock and Android
+writes it back into the RTC (in local time when the RTC keeps local time). Without a network, or with automatic time
+off, the clock stays behind by the time spent asleep, and after a shutdown another system on the PC reads a wrong time
+from the RTC until it syncs, as does the next boot (its clock comes from the RTC until the network time arrives).
 
 ## Hardware support
 

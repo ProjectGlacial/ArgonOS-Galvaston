@@ -9,3 +9,6 @@ system_restricted_prop(pc_display_settings_prop)
 
 # Settings > Sound > Bit-perfect USB audio (persist.sys.pc.audio.usb_bitperfect): set by Settings, read by audioserver (the audio policy).
 system_restricted_prop(pc_audio_settings_prop)
+
+# Diagnostics > Logs > Sleep trace (persist.sys.pc.pm_trace): set by Diagnostics, read by pc-wakeup.sh (vendor init scripts).
+system_restricted_prop(pc_sleep_settings_prop)
