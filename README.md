@@ -1499,12 +1499,18 @@ Notes:
   `hyperv_fb` no longer exists in the kernel). The VM has no GPU and `hyperv_drm` is a plain KMS device without 3D,
   so it lands on the same software path as safe graphics without any boot option (see [Software
   graphics](#software-graphics)). Generation 2 also needs Secure Boot off or the "Microsoft UEFI Certificate
-  Authority" template. Up to 20261208-1904 SurfaceFlinger aborted in a loop and the screen stayed black; the fix
-  is not confirmed on Hyper-V yet.
+  Authority" template. Up to 20261208-1904 SurfaceFlinger aborted in a loop and the screen stayed black, and the
+  same abort stayed until the gralloc's buffers got an fd (#358); not confirmed on Hyper-V yet.
 - **QEMU/KVM**: our own test VM. Video can freeze the screen with virgl. Without KVM, or with a CPU model
   without SSE4.2, the kernel panics at the start of Android. `iso/run_vm.sh --tablet` or
   `--virtio-tablet` starts it with an absolute pointing device that works as a touch screen (the fix is
   not confirmed on a device yet).
+- **Proxmox VE and QEMU without virgl** ([#358](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/358)):
+  with the display set to "Standard VGA" (`bochs-drm`) or "VirtIO-GPU" (`virtio_gpu` without 3D) the live ISO
+  stopped after "Preparing the system": black screen, or "Display output is not active". Both draw in software
+  now ([Software graphics](#software-graphics)). Checked in QEMU with the same machine as Proxmox (q35, OVMF,
+  `-device VGA` and `-device virtio-vga`) on 20261214-1847 with the new libraries put in by hand; not confirmed
+  on Proxmox yet. "VirtIO-GPU (virgl)" with 3D is faster where the host has a GPU.
 - **VirtualBox** (#211): not tested. With 3D acceleration on, VMSVGA uses the same drivers as VMware (vmwgfx and
   svga). With 3D off it should draw in software ([Software graphics](#software-graphics)), slowly.
 - USB webcams: on a PC with a Radeon (model not given), the preview and photos work on 20261130-0804 with `/dev/video*`
@@ -1517,13 +1523,19 @@ To add or correct a device, open an issue with the model, the ISO and the logs (
 ### Software graphics
 
 A PC or VM without a 3D GPU draws with Mesa's softpipe: safe graphics (`nomodeset`, simpledrm on the
-firmware's framebuffer), Hyper-V (`hyperv_drm`) and VirtualBox without 3D. Nothing chooses this mode; each
-part falls back on its own:
+firmware's framebuffer), Hyper-V (`hyperv_drm`), VirtualBox without 3D, and QEMU or Proxmox without virgl
+(standard VGA on `bochs-drm`, virtio-gpu without 3D). Nothing chooses this mode; each part falls back on its
+own:
 
 - minigbm allocates dumb buffers on the KMS card when there is no render node, or when the render node cannot
-  render (vmwgfx with 3D off).
+  render (vmwgfx with 3D off, virtio-gpu without virgl). Mesa's gbm makes them with softpipe on the card
+  (`kms_swrast`), which exports them as dma-bufs (`patches/external/mesa3d/0012`). Before it, every buffer
+  came without an fd and SurfaceFlinger aborted in a loop with "output buffer not gpu writeable" (#358).
 - Mesa's EGL finds no render node it can use and draws with softpipe in every process. softpipe imports the
-  buffers as dma-bufs and draws in them in place (external/mesa3d, `dri_sw` winsys).
+  buffers as dma-bufs and draws in them in place (external/mesa3d, `dri_sw` winsys). A virtio-gpu without 3D
+  takes the same path, and EGL drops DRM master on any card it opens, so the composer keeps the screen
+  (`patches/external/mesa3d/0013`; SurfaceFlinger held master and the composer fell back to a headless
+  display).
 - drm_hwcomposer shows the RGBA client target as it is where the screen takes it (simpledrm with kernel patch
   0027, virtio-gpu with virgl). A screen that lists only XRGB8888 (`hyperv_drm`, `vboxvideo`), or that refuses
   the client target (vmwgfx without 3D), gets a CPU copy of each frame with red and blue swapped
