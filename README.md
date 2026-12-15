@@ -1843,6 +1843,15 @@ otherwise the track is mixed as usual.
 `dumpsys media.audio_policy` shows the port under the `usb` module and the active choice under "Preferred mixer audio
 configuration".
 
+A USB DAC connected while the PC starts is an output from the first boot (#317). `UsbAlsaManager` (frameworks/base)
+heard of ALSA cards only from new `/dev/snd` nodes, so at boot it never saw the cards that were already there, and a
+USB device whose card was missing at the moment it was reported (`pc-audio.sh` binds the sound cards again while it
+moves the analog card to card 0) was dropped until a replug. Now it takes the existing nodes when it starts, pairs a
+waiting USB device when its card appears, releases and pairs again a device whose card goes away and comes back (a
+driver bound again, maybe with another card number), and on boot completed and each user switch sends AudioService
+again a selected USB device the audio system does not list. `pc-audio.sh` no longer unbinds a USB card while it
+moves the analog one (only one that is card 0 itself), so the DAC keeps its number.
+
 ## Ad blocking
 
 Settings > Network & internet > Ad blocking blocks ad and tracker domains in every app, from the block lists you

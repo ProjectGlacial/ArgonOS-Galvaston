@@ -104,6 +104,9 @@ wait_for_card0() {
 }
 
 # Unbinds the devices of cards 0..N, binds card N's first (it gets 0), then the others.
+# A USB card between them (a DAC plugged in at boot, #317) stays bound and keeps its number: Android pairs the
+# USB device with its card meanwhile, and a card that went away and came back renumbered played nothing.
+# One that holds card 0 still has to make room.
 # A controller that vga_switcheroo powered off (a MacBook's NVIDIA HDMI audio with apple_gmux.igd=1, #277) is
 # unbound for good: it has no codec to answer, and probing it again would read a powered-off device.
 move_to_card0() {
@@ -114,6 +117,7 @@ move_to_card0() {
         device=$(readlink -f "/sys/class/sound/card$n/device")
         driver=$(readlink -f "/sys/class/sound/card$n/device/driver")
         [ -n "$driver" ] || continue
+        [ "$n" != 0 ] && [ -f "/proc/asound/card$n/usbid" ] && continue
         powered_off=$(cat "$device/power_state" 2>/dev/null)
         echo "${device##*/}" > "$driver/unbind"
         [ "$n" = "$1" ] || [ "$powered_off" = D3cold ] || others="$others $driver/bind:${device##*/}"
