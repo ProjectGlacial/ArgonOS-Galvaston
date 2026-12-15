@@ -1172,6 +1172,9 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   needs; CameraX builds 720p and 1080p from it on a webcam that has those sizes. The webcam HAL also lists
   each frame rate as a fixed range (`patches/hardware/interfaces/0004`): CameraX apps such as Aperture only
   offer video at a fixed rate, and crashed in video mode without one (#72).
+  The HAL locks the frames it fills with `CPU_WRITE_OFTEN` only (`patches/hardware/interfaces/0017`): with the
+  consumer's `CPU_READ_OFTEN` in the lock, gralloc read every frame in through a GPU copy on AMD and copied it
+  back at unlock, 30 times a second (#351).
 - **Cameras behind an Intel IPU6** (Surface Pro 9, #130; in progress, not tested yet): [libcamera](https://libcamera.org/)
   (LGPL-2.1+, upstream v0.8.0 at `external/libcamera-upstream`; AOSP's `external/libcamera` is ChromeOS' older copy
   without the software ISP) is built by aospext with its simple pipeline, software ISP and Android camera HAL
