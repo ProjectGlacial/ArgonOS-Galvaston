@@ -1,0 +1,61 @@
+From 0b2eae2baf3e04de7f434a26ef234c7424b79341 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Tue, 15 Dec 2026 07:12:32 -0400
+Subject: [PATCH 13/13] egl/android: a virtio-gpu without 3D draws with swrast,
+ and EGL never keeps DRM master (#358)
+
+With QEMU's virtio-gpu without virgl (Proxmox's "VirtIO-GPU" display), the
+second, software pass of eglInitialize opened the card's primary node for
+kms_swrast. SurfaceFlinger sets up EGL before it creates its composer
+client, so when no process held DRM master it became master itself and
+kept it: drm_hwcomposer found no master access, fell back to a headless
+display and QEMU showed "Display output is not active".
+
+A primary node opened here drops master at once. kms_swrast stays for vgem
+only: a virtio-gpu without 3D draws with swrast on the gralloc's dma-bufs,
+as every other PC screen without a 3D GPU does (bochs-drm, simpledrm,
+hyperv_drm).
+
+Change-Id: I83b872492ba94c542dbfa229de0076c32fab475a
+---
+ src/egl/drivers/dri2/platform_android.c | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/src/egl/drivers/dri2/platform_android.c b/src/egl/drivers/dri2/platform_android.c
+index 7db9f6b..53b1e32 100644
+--- a/src/egl/drivers/dri2/platform_android.c
++++ b/src/egl/drivers/dri2/platform_android.c
+@@ -1027,12 +1027,11 @@ droid_load_driver(_EGLDisplay *disp, bool swrast)
+       return false;
+ 
+    if (swrast && !disp->Options.Zink) {
+-      /* Use kms swrast only with vgem / virtio_gpu.
+-       * virtio-gpu fallbacks to software rendering when 3D features
+-       * are unavailable since 6c5ab.
++      /* Use kms swrast only with vgem. A virtio-gpu without 3D (QEMU
++       * without virgl) draws as every other screen without a 3D GPU does on
++       * a PC, with swrast on the dma-bufs the gralloc gives (#358).
+        */
+-      if (strcmp(dri2_dpy->driver_name, "vgem") == 0 ||
+-          strcmp(dri2_dpy->driver_name, "virtio_gpu") == 0) {
++      if (strcmp(dri2_dpy->driver_name, "vgem") == 0) {
+          free(dri2_dpy->driver_name);
+          dri2_dpy->driver_name = strdup("kms_swrast");
+       } else {
+@@ -1131,6 +1130,13 @@ droid_open_device(_EGLDisplay *disp, bool swrast)
+          goto next;
+       }
+ 
++      /* Opening a primary node while no process is DRM master makes this one
++       * master. The composer, which opens the card after SurfaceFlinger has
++       * set up EGL, could then set no mode and the screen stayed off (#358).
++       */
++      if (node_type == DRM_NODE_PRIMARY)
++         drmDropMaster(dri2_dpy->fd_render_gpu);
++
+       /* If a vendor is explicitly provided, we use only that.
+        * Otherwise we fall-back the first device that is supported.
+        */
+-- 
+2.56.1
+

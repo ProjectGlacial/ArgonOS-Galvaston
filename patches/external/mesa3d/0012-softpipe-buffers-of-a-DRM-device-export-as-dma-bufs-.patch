@@ -1,0 +1,44 @@
+From 9b1566f89f21c6eb3d9dfae4a6b0bbb0046ffaa0 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Tue, 15 Dec 2026 07:12:06 -0400
+Subject: [PATCH 12/13] softpipe: buffers of a DRM device export as dma-bufs
+ (#358)
+
+gbm makes dumb buffers without an fd when its screen cannot export
+dma-bufs, and softpipe announced import only. On a PC or VM without a 3D
+GPU (QEMU's standard VGA on bochs-drm, safe graphics on simpledrm,
+virtio-gpu without virgl) the gralloc's gbm runs kms_swrast on the KMS
+card: every buffer it made had no fd, nothing could be allocated, and
+SurfaceFlinger aborted in a loop with "output buffer not gpu writeable"
+behind a black screen.
+
+The kms_dri winsys exports its dumb buffers with PRIME, so a softpipe
+screen on a DRM device (a winsys with get_fd, as llvmpipe tells it) also
+announces export. The dri_sw winsys, with no device, stays import only.
+
+Change-Id: Ic9dc5bb50d096e24fb0f3ad1d2821fa84bed4626
+---
+ src/gallium/drivers/softpipe/sp_screen.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/gallium/drivers/softpipe/sp_screen.c b/src/gallium/drivers/softpipe/sp_screen.c
+index f731cb0..1ef5d50 100644
+--- a/src/gallium/drivers/softpipe/sp_screen.c
++++ b/src/gallium/drivers/softpipe/sp_screen.c
+@@ -260,8 +260,13 @@ softpipe_init_screen_caps(struct softpipe_screen *sp_screen)
+     * kms_dri one imports it into its DRM device. Without a GPU, Android hands
+     * every buffer over as one (EGLImages of AHardwareBuffers, the gralloc's
+     * gbm imports), and without import SurfaceFlinger could not draw.
++    * On a DRM device (the kms_dri winsys) a buffer is a dumb buffer, which
++    * exports as a dma-buf too. Without export gbm made dumb buffers with no
++    * fd, and the gralloc of a PC without a 3D GPU allocated nothing (#358).
+     */
+    caps->dmabuf = DRM_PRIME_CAP_IMPORT;
++   if (sp_screen->winsys->get_fd)
++      caps->dmabuf |= DRM_PRIME_CAP_EXPORT;
+ #endif
+ 
+    caps->npot_textures = true;
+-- 
+2.56.1
+
