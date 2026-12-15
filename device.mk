@@ -349,6 +349,7 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/touch/idc/Vendor_04f3_Product_009a.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_04f3_Product_009a.idc \
     device/pc/pc_x86_64/touch/idc/Vendor_3175_Product_a001.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_3175_Product_a001.idc \
+    device/pc/pc_x86_64/touch/idc/Vendor_0a5c_Product_4502.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_0a5c_Product_4502.idc \
     device/pc/pc_x86_64/touch/idc/QEMU_Tablet.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/QEMU_USB_Tablet.idc \
     device/pc/pc_x86_64/touch/idc/QEMU_Tablet.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/QEMU_QEMU_USB_Tablet.idc \
     device/pc/pc_x86_64/touch/idc/QEMU_Tablet.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/QEMU_Virtio_Tablet.idc \
