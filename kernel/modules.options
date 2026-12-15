@@ -3,3 +3,12 @@
 # way in. Only USB audio descriptors that are malformed are accepted, and a failing mixer control no
 # longer aborts the card.
 options snd_usb_audio skip_validation=1 ignore_ctl_error=1
+
+# AMD screens with a variable refresh range (FreeSync, most AMD laptop panels) also list the usual video rates
+# below their top one (those of 24 to 120 Hz inside the range), made from the top mode with a longer vertical
+# blank. amdgpu switches between these and the top mode without a modeset, so drm_hwcomposer's seamless test puts
+# them in the built-in panel's config group and SurfaceFlinger can follow the content's frame rate. Without it every
+# other mode needs a full modeset, each mode sits in a group of its own, and the panel stays at its top rate (#351).
+# Screens without a range (and external monitors' automatic switching, whose modes stay in their own groups) are
+# unchanged; the Refresh rate setting still decides when it is set.
+options amdgpu freesync_video=1

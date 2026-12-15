@@ -2000,6 +2000,17 @@ applies the pick with `DisplayManager.setUserPreferredDisplayMode`, kept across 
 screen offers one resolution. Both act on the internal (default) display. Settings holds
 `MODIFY_USER_PREFERRED_DISPLAY_MODE` through its system uid.
 
+**Refresh rate follows the content on AMD panels.** `kernel/modules.options` loads amdgpu with `freesync_video=1`:
+a screen with a variable refresh range also lists the usual video rates under its top one (those of 24, 25, 30, 48,
+50, 60, 72, 96 and 120 Hz inside the range), made from the top mode with a longer vertical blank, and amdgpu switches between
+them without a modeset. `drm_hwcomposer` test-commits every mode of the built-in panel against the active one without
+allowing a modeset (`SetConfigGroupsForActiveConfig`), and the modes that pass share its config group, so
+SurfaceFlinger can lower the panel's refresh to the frame rate of what is on screen, a video for example. Without
+the option no mode passed, since amdgpu needs a full modeset for any other mode, and the ROG Flow Z13's panel
+stayed at 180 Hz (#351). There is no cap: Settings > Display > **Refresh rate** sets the minimum and peak rate to the
+pick, which still decides. External monitors get the extra rates in that list too, but their modes stay in groups of
+their own, so they never switch by themselves.
+
 ## To do
 
 Not started, in rough order:
