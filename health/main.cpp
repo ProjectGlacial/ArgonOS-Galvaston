@@ -142,6 +142,11 @@ class PcHealth : public Health {
 int main() {
     auto config = std::make_unique<healthd_config>();
     ::android::hardware::health::InitHealthdConfig(config.get());
+    // HealthLoop's wake alarm (CLOCK_BOOTTIME_ALARM) fires every periodic_chores_interval_fast,
+    // 60 s, while a charger is online, so a PC on AC never slept longer than that (#323). On AC
+    // there is no battery to watch during sleep, and readings while awake come from our own
+    // monotonic timer in OnInit. -1 disarms the alarm on AC; the battery interval stays.
+    config->periodic_chores_interval_fast = -1;
     auto binder = ndk::SharedRefBase::make<PcHealth>(kInstanceName, std::move(config));
     LOG(INFO) << "Starting health HAL.";
     auto loop = std::make_shared<HalHealthLoop>(binder, binder);
