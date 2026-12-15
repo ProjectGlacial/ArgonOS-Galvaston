@@ -14,10 +14,10 @@ def vendor_properties():
 
 class ComposerTest(unittest.TestCase):
     # On a second monitor (AMD Renoir) the taskbar on an overlay plane vanished whenever the screen
-    # stood still; with the GPU composing everything it stayed. Only the panel alone uses overlay
-    # planes (#351). The cursor keeps its own plane.
-    def test_overlay_planes_only_on_the_panel_alone(self):
-        self.assertEqual(vendor_properties().get("ro.vendor.hwc.use_overlay_planes"), "panel")
+    # stood still, and overlay planes on an AMD DCN 3.5 panel with Panel Replay hung the PC (#351):
+    # the GPU composes everything. The cursor keeps its own plane.
+    def test_no_overlay_planes(self):
+        self.assertEqual(vendor_properties().get("ro.vendor.hwc.use_overlay_planes"), "0")
 
 
 if __name__ == "__main__":
