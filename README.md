@@ -1627,6 +1627,9 @@ sleep): many laptops' firmware sends no event when the charge changes, and the l
 minutes behind. For batteries that report energy and power only (`energy_now`, `power_now`), it works out
 the charge and the current with the battery's voltage, so Settings and battery usage see the real
 capacity instead of a few mAh.
+On AC the HAL arms no wake alarm: AOSP's health loop woke the PC from sleep every 60 s while a charger was
+online, so a PC on the mains woke up seconds after it went to sleep (#323). On battery the 10 minute check
+during sleep stays.
 A PC on the mains never shuts down for a low battery: a worn out battery that reads 0% and not charging
 only shows the level (BatteryService, #284). The HAL has its own sepolicy for `/sys/class/power_supply`.
 
