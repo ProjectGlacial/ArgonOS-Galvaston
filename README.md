@@ -187,6 +187,8 @@ modules, the firmware, Chromium and the a11y apps. Check each one inside the ima
   files back to upstream first, so the source stays at the tag and a rebuild starts clean.
 - **Config:** `kernel/fedora-7.2.config`, AOSP's `android-base.config`, `kernel/pc.config` and `kernel/config.d/*.config`,
   merged in that order.
+- **Security modules:** `CONFIG_LSM="landlock,selinux"` (#229), in the order of GKI's list. Landlock is what
+  Chromium's sandbox asks for; lockdown, yama, integrity, bpf and ipe are built but not started.
 - **Key:** modules are signed with your Secure Boot key. Make it once with `secureboot/make_keys.sh`, which writes to
   `$PC_SECUREBOOT_KEYS` (default `../keys`). The build stops without it.
 - **Command:** `device/pc/pc_x86_64/kernel/build_kernel.sh` from the top of the tree (`config` only writes the
