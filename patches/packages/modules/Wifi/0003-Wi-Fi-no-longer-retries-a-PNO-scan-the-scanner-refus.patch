@@ -1,0 +1,50 @@
+From a0f49d5c5c8b8c673aa766420a6ba04f73911889 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Tue, 15 Dec 2026 08:56:53 -0400
+Subject: [PATCH] Wi-Fi no longer retries a PNO scan the scanner refuses
+
+A PC whose Wi-Fi has no hardware PNO (and no software PNO) gets "not
+supported" (REASON_INVALID_REQUEST) for every PNO scan. When its Wi-Fi
+dropped while it slept with the screen off, WifiConnectivityManager
+retried five times, each through an ELAPSED_REALTIME_WAKEUP alarm 2 s
+ahead. The kernel's alarmtimer refuses a suspend while a wake alarm is
+less than 2 s away (-EBUSY), so every retry made the next suspend attempt
+fail after freezing tasks and suspending devices, and resume them all:
+five aborted suspends after each such wake on an ASUS ROG Flow Z13 (#351).
+
+A refused request fails the same way every time, so it is not retried.
+The Wi-Fi then waits for the screen to turn on, as it did after the fifth
+failure. Other failures (busy, timeout, HAL errors) are still retried.
+
+Change-Id: I87959a10f7ce1ab7ba9c3d04e55b564b8f153a94
+---
+ .../server/wifi/WifiConnectivityManager.java        | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/service/java/com/android/server/wifi/WifiConnectivityManager.java b/service/java/com/android/server/wifi/WifiConnectivityManager.java
+index 6aa53fa..6da1dad 100644
+--- a/service/java/com/android/server/wifi/WifiConnectivityManager.java
++++ b/service/java/com/android/server/wifi/WifiConnectivityManager.java
+@@ -1368,6 +1368,19 @@ public class WifiConnectivityManager {
+                     0, false, false, false, false, // default values
+                     WifiStatsLog.PNO_SCAN_STOPPED__FAILURE_CODE__WIFI_SCANNING_SERVICE_FAILURE);
+ 
++            // A request the scanner refuses (no hardware or software PNO on this device, or bad
++            // parameters) fails the same way every time. Retrying it only arms a wake alarm 2 s
++            // ahead, five times in a row, and the kernel aborts every suspend attempted while a
++            // wake alarm is less than 2 s away (alarmtimer returns -EBUSY): each retry cost a
++            // full suspend and resume of every device on a PC whose Wi-Fi dropped while it slept.
++            // The result is the same as after the fifth failure: no PNO scan until the screen
++            // turns on.
++            if (reason == WifiScanner.REASON_INVALID_REQUEST) {
++                mScanRestartCount = 0;
++                localLog("PNO scan not available (" + description + "), not retrying");
++                return;
++            }
++
+             // reschedule the scan
+             if (mScanRestartCount++ < MAX_SCAN_RESTART_ALLOWED) {
+                 scheduleDelayedConnectivityScan(RESTART_SCAN_DELAY_MS);
+-- 
+2.56.1
+

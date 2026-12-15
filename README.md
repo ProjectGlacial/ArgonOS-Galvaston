@@ -1079,6 +1079,11 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   With no vendor HAL there is no Wi-Fi plus hotspot concurrency: starting the hotspot tears the station down, and
   `patches/packages/modules/Wifi` makes the framework tell the client mode manager, so Wi-Fi starts again when the
   hotspot stops.
+  Most PC adapters have no hardware PNO (scheduled scan), so a PNO scan with the screen off gets "not supported".
+  `patches/packages/modules/Wifi/0003` stops the framework from retrying that refusal: it set a wake alarm 2 s ahead
+  five times in a row, and the kernel aborts every suspend attempted while a wake alarm is less than 2 s away
+  (alarmtimer `-EBUSY`), so a PC whose Wi-Fi dropped while it slept went through five failed suspends, each a full
+  device suspend and resume, after every such wake (#351). Other PNO failures (busy, timeout) are still retried.
   P2P is off on `wlan0` (`wifi/wpa_supplicant_overlay.conf`): on adapters without a dedicated P2P device
   (ath9k, mwifiex, most USB adapters) the supplicant would otherwise register `wlan0` as its P2P interface
   and the framework could not add the station.
