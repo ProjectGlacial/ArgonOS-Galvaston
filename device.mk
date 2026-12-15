@@ -154,6 +154,12 @@ PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/rootdir/pc-touch-firmware.sh:$(TARGET_COPY_OUT_VENDOR)/bin/pc-touch-firmware.sh \
     device/pc/pc_x86_64/touch/firmware/placeholder/gsl3680-mobiledemand-flex10a.fw:$(TARGET_COPY_OUT_VENDOR)/firmware/silead/gsl3680-mobiledemand-flex10a.fw
 
+# Firmware for Broadcom Wi-Fi cards b43 drives (#367) is not ours to ship either: pc-b43-firmware.sh downloads Broadcom's
+# driver on a PC with such a card, cuts the firmware out of it as b43-fwcutter does and binds it over
+# /vendor/firmware/b43 (the folder kernel/stage_firmware.sh fills with the open OpenFWWF files).
+PRODUCT_COPY_FILES += \
+    device/pc/pc_x86_64/rootdir/pc-b43-firmware.sh:$(TARGET_COPY_OUT_VENDOR)/bin/pc-b43-firmware.sh
+
 # Broadcom's wl (kernel/build_wl.sh) comes with a license that has to accompany every copy of it.
 PC_KERNEL_OUT ?= out/kernel-pc
 PC_WL_LICENSE := $(firstword $(wildcard $(PC_KERNEL_OUT)/modules-install/lib/modules/*/extra/wl-LICENSE.txt))
@@ -195,8 +201,8 @@ PRODUCT_PACKAGES += \
     vulkan.pc \
     pc-vulkan-probe
 
-# curl: pc-facetimehd-firmware.sh downloads the FaceTime HD camera's firmware from Apple with range requests, and
-# pc-bt-firmware.sh the Bluetooth patches.
+# curl: pc-facetimehd-firmware.sh downloads the FaceTime HD camera's firmware from Apple with range requests,
+# pc-bt-firmware.sh the Bluetooth patches and pc-b43-firmware.sh Broadcom's driver for b43.
 PRODUCT_PACKAGES += curl
 # xz for pc-facetimehd-firmware.sh (toybox has none): xzcat/
 PRODUCT_PACKAGES += pc-xzcat

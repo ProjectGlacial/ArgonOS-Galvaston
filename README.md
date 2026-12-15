@@ -1108,8 +1108,8 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   blocked and loads the modules drivers ask for by name (`pc-modprobe.sh`).
 - **Broadcom Wi-Fi**: every family Linux can drive is in the image, each PCI id with exactly one driver. `brcmfmac`
   (PCIe, SDIO, USB; the firmware, NVRAM and CLM files of `brcm/` and `cypress/` come from linux-firmware),
-  `brcmsmac` (BCM4313, 43224, 43225, 43227, 43228) and `b43`/`b43legacy` (BCM4306, 4318 and older, with the open
-  OpenFWWF firmware) are in-tree modules. Broadcom's `wl` (broadcom-sta) is built out of tree by
+  `brcmsmac` (BCM4313, 43224, 43225), `b43` (BCM4306, 4318 with the open OpenFWWF firmware, and the 802.11n
+  BCM43227 and 43228, whose firmware the PC downloads, see below) and `b43legacy` (older cards) are in-tree modules. Broadcom's `wl` (broadcom-sta) is built out of tree by
   `kernel/build_wl.sh` for the cards nothing else runs: the 802.11ac BCM4352 (`14e4:43b1`, Dell DW1550) and
   BCM4360 (`14e4:43a0`, MacBooks), BCM4331, BCM43142, and the ssb BCM4311, BCM4312, BCM4321 and BCM4322, whose
   b43 firmware cannot be shipped. `wl` runs in its cfg80211 mode, names its interface `wlan0`, and lists only
@@ -1118,7 +1118,7 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   it saw them, and Android drops results with no time as older than the scan: `kernel/patches/0015-*` makes
   cfg80211 stamp them when they arrive (#99). The tarball is downloaded from Broadcom and
   checked against its SHA-512 (it is never stored in git), and patched with `external/broadcom-wl`. Not shipped:
-  b43's own firmware (Broadcom's license does not let it be redistributed), Apple's firmware for the T2 parts
+  b43's own firmware (Broadcom's license does not let it be redistributed; the PC downloads it, below), Apple's firmware for the T2 parts
   (BCM4377, 4378, 4387) and the NVRAM files named after a board with a space in its DMI name (Android's build
   cannot copy them). The Mobile Demand Flex10A (BCM43455 on SDIO, Cherry Trail) has an NVRAM and a Bluetooth patch of its own, named
   after it: `wifi/firmware/brcmfmac43455-sdio.mobiledemand-flex10a.txt` (the Minix Neo Z83-4 NVRAM, 37.4 MHz crystal,
@@ -1159,6 +1159,31 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   `persist.vendor.pc.touchfw.download=0` turns the download off; log: `logcat -s pc-touch-firmware`. The panel's
   orientation is not known: no swap or invert flag is set, so the axes may need `touchscreen-swapped-x-y` or
   `touchscreen-inverted-x/y` in the patch once the reporter's `getevent -l` shows where the corners land.
+
+  **b43 firmware (#367).** `b43` drives the 802.11n Broadcom cards that stay on the `bcma` and `ssb` bridges, such as
+  the BCM43228 of the Dell Latitude E6430 (`14e4:4359`, 802.11 core revision 30, N-PHY), but runs them with Broadcom's
+  microcode, which cannot be shipped; the image only has OpenFWWF, which covers the 802.11g cores of revisions 5 to
+  10. As the FaceTime HD camera and the Bluetooth patches, the PC fetches it itself, the way Debian's and Ubuntu's
+  `firmware-b43-installer` do: `rootdir/pc-b43-firmware.sh` downloads
+  `broadcom-wl-6.30.163.46.tar.bz2` from the URL Debian uses (b43-fwcutter `1:019-14`,
+  `github.com/minios-linux/b43-firmware`, 7.3 MB), checks Debian's SHA-512
+  (`0144894fbbb5e8eb...710311ae9`, in full in the script), unpacks `broadcom-wl-6.30.163.46.wl_apsta.o` (sha256
+  `61b087871ee28e748f709ee6d39106d8a0b928aa2de2d7cb4b96427433bd0349`) with `bzcat` and `tar`, and cuts the 155
+  `.fw` files out of it as b43-fwcutter 019 does, with b43-fwcutter's own table of offsets and lengths for that file
+  and `xxd`, `awk` and `printf` (the format is small: an 8-byte header, microcode with its 32-bit words byte-swapped,
+  initial values rewritten from 8-byte records to 4 or 6 bytes). No new binary is needed. The result must match the
+  real tool byte for byte: the sha256 of the file list's `sha256sum` is pinned
+  (`75e79f0d105038f343e35f665cf050443f1ab916bfc0937f119117068560ed50`), and a mismatch installs nothing. The files are
+  kept in `/metadata/pc-firmware/b43` and the folder is bound over `/vendor/firmware/b43`. `b43` is kept out of
+  ueventd (`kernel/modules.blocklist`), because it asks for its firmware while it probes: the same script, at post-fs,
+  binds the folder when it is complete and then loads `b43`, so on later boots the card comes up at boot. The
+  download runs once the system is up (`boot_completed`), only when a core on the `bcma` or `ssb` bus matches one of
+  b43's own aliases (`modules.alias`), has revision 11 or newer and is not taken by another driver (`brcmsmac` matches
+  some of the same cores); it waits for an unmetered network (Ethernet or a phone's USB tethering, since the card
+  itself is the Wi-Fi), with 7 tries as above. After the first download `b43` is unloaded and loaded again so the card
+  comes up without a reboot. Nothing happens when the firmware is already there. `persist.vendor.pc.b43fw.download=0`
+  turns the download off; log: `logcat -s pc-b43-firmware`. `b43legacy` cards (core revisions 2 and 4) need the older
+  3.130.20.0 firmware and are not covered.
 
   **License of `wl`**: Broadcom's Software License Agreement (`lib/LICENSE.txt` in the tarball, shipped as
   `/vendor/etc/licenses/broadcom-wl/LICENSE.txt`) lets anyone distribute the software "complete, unmodified and

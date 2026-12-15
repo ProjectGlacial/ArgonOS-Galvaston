@@ -6,3 +6,7 @@ blocklist hp_wmi
 # facetimehd: its probe runs the camera's whole start-up and fails without Apple's firmware, which only exists once the
 # person downloads it; rootdir/pc-facetimehd.sh loads it when the firmware is there.
 blocklist facetimehd
+
+# b43: it asks for its firmware as it probes, and Broadcom's firmware for most of its cards is only there once
+# rootdir/pc-b43-firmware.sh has downloaded it and bound it over /vendor/firmware/b43 (post-fs); that script loads it.
+blocklist b43

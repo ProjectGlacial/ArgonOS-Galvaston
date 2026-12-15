@@ -34,6 +34,9 @@ on post-fs
     exec_background - root root -- /system/bin/sh /vendor/bin/pc-bt-firmware.sh
     # The Flex10A's touchscreen firmware, downloaded on an earlier boot (pc-touch-firmware.sh).
     exec_background - root root -- /system/bin/sh /vendor/bin/pc-touch-firmware.sh
+    # Firmware of Broadcom Wi-Fi cards b43 drives, downloaded on an earlier boot, bound where the kernel looks, then
+    # b43 itself, which ueventd does not load (pc-b43-firmware.sh).
+    exec_background - root root -- /system/bin/sh /vendor/bin/pc-b43-firmware.sh
 
 on fs
     # pc-init (the initrd) mounted the system and /data before Android started; there is nothing left
@@ -106,10 +109,20 @@ service pc-bt-firmware /system/bin/sh /vendor/bin/pc-bt-firmware.sh download
 on property:sys.boot_completed=1
     start pc-bt-firmware
     start pc-touch-firmware
+    start pc-b43-firmware
 
 # The Mobile Demand Flex10A's touchscreen firmware (#294): downloaded from the maker's driver package and converted,
 # once the system is up and the network is not metered (rootdir/pc-touch-firmware.sh). Does nothing on other PCs.
 service pc-touch-firmware /system/bin/sh /vendor/bin/pc-touch-firmware.sh download
+    user root
+    group root inet
+    oneshot
+    disabled
+
+# Firmware for Broadcom Wi-Fi cards b43 drives (#367, BCM43228 and others): Broadcom's license does not let it be shipped,
+# so the PC downloads Broadcom's driver and cuts the firmware out of it, as Debian's firmware-b43-installer does, once
+# the system is up and the network is not metered (rootdir/pc-b43-firmware.sh). Does nothing on other PCs.
+service pc-b43-firmware /system/bin/sh /vendor/bin/pc-b43-firmware.sh download
     user root
     group root inet
     oneshot
