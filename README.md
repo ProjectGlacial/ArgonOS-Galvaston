@@ -1722,8 +1722,11 @@ the requested rate and format). Apps that know the API use `AudioManager.setPref
 `persist.sys.pc.audio.usb_bitperfect`) does the same for every player: `patches/frameworks/av/0001` makes the audio
 policy give a media track on a USB output the bit-perfect path, with the track's own configuration, when the DAC has
 it. It applies from the next track. A player that sends a rate or format the DAC lacks is mixed as usual.
-While it is on, `patches/frameworks/av/0002` keeps the DAC's own volume at full scale on a bit-perfect output, so
-the volume keys do not change the signal. A player that opens its 24-bit tracks as float (Apple Music) is covered
+The volume keys never touch the samples of a bit-perfect track: the volume goes to the DAC's own volume control
+(`PCM Playback Volume` or similar), as on an iPhone. `patches/hardware/interfaces/0016` makes the audio HAL set that
+control by the dB scale the DAC declares, so each step of the volume curve is the attenuation it should be, and
+volume 0 also turns off the control's switch when the DAC has one. A DAC without a volume control plays at full
+scale. A player that opens its 24-bit tracks as float (Apple Music) is covered
 by `0003`: the DAC's 32-bit format at the track's own rate is used and AudioTrack converts the float samples to
 integers as the app writes them (lossless for 24-bit content). That needs the DAC to have 32-bit at that rate;
 otherwise the track is mixed as usual.
