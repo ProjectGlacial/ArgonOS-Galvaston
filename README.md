@@ -1280,7 +1280,8 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
 - **Play Store and the headless system user**: the Play Store stays installed in user 0. The Play Store of the
   person's user starts its installs through a service of user 0's Play Store (`MultiUserCoordinatorService`);
   20261204-1506 took it out of user 0 (#123) and every install stayed pending (#138). `pc-headless-apps.sh`
-  (init.pc.rc, at boot) puts it back on installs where it is missing.
+  (init.pc.rc, at boot) puts it back on installs where it is missing; when the install is on a hard disk it
+  waits until someone has signed in, so user 0's package broadcasts do not compete with the login screen (#229).
 - **Mobile data and GPS** (`modem/`): the LTE/GNSS modem built into many business laptops (Dell DW5829e and
   DW5820e, Lenovo, HP and Foxconn T77W968 and the other Qualcomm X20/X55 modules, Sierra EM7xxx, Quectel EM12).
   One root daemon, `pc-modemd`, owns the modem, because two processes on `/dev/cdc-wdmN` would fight over MBIM
