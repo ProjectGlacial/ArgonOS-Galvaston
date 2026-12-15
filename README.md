@@ -1897,7 +1897,13 @@ moves the analog card to card 0) was dropped until a replug. Now it takes the ex
 waiting USB device when its card appears, releases and pairs again a device whose card goes away and comes back (a
 driver bound again, maybe with another card number), and on boot completed and each user switch sends AudioService
 again a selected USB device the audio system does not list. `pc-audio.sh` no longer unbinds a USB card while it
-moves the analog one (only one that is card 0 itself), so the DAC keeps its number.
+moves the analog one, so the DAC keeps its number and its PCM. A DAC that probed before the PC's own cards took card 0,
+and making room for the analog card unbound its control interface: the streaming interface stayed claimed by the
+card that went away, the card that came back had a control and no PCM (`/proc/asound/pcm` without `01-00`), and the
+audio policy refused the DAC (`APM failed to make available device ... error=1`) until a replug.
+`kernel/modules.options` now loads `snd_usb_audio` with `index=-2` for each card, any free slot but card 0, so a USB
+card never holds card 0; and when `pc-audio.sh` binds a USB microphone's card again (#141) it unbinds every interface
+the driver holds first, so the new probe takes the streaming ones too.
 
 ## Ad blocking
 

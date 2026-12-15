@@ -2,7 +2,13 @@
 # module-wide form of what its quirk in kernel/patches/0019 sets for that device, kept here as a second
 # way in. Only USB audio descriptors that are malformed are accepted, and a failing mixer control no
 # longer aborts the card.
-options snd_usb_audio skip_validation=1 ignore_ctl_error=1
+#
+# A USB sound card never takes card 0, the one the audio HAL plays on (#317): index -2 is any free slot but the
+# first, one value for each of the 32 cards the kernel allows (CONFIG_SND_MAX_CARDS). A DAC connected at boot
+# probed before the PC's own cards and took card 0, and pc-audio.sh then had to unbind it to make room for the
+# analog card. Unbinding the control interface leaves the streaming one claimed by the card that went away, so the
+# card that came back had a control and no PCM, and the audio policy refused the DAC until a replug.
+options snd_usb_audio skip_validation=1 ignore_ctl_error=1 index=-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2
 
 # AMD screens with a variable refresh range (FreeSync, most AMD laptop panels) also list the usual video rates
 # below their top one (those of 24 to 120 Hz inside the range), made from the top mode with a longer vertical
