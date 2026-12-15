@@ -1774,6 +1774,18 @@ failed to write ...: Permission denied`, about 2000 times a boot on a Celeron N4
 they started in, and the background groups' limits (`blkio.bfq.weight 10` in `init.rc`) did not reach them.
 As in Android's kernel, a task with CAP_SYS_NICE (system_server) may now move any task.
 
+**Direct I/O on the loop devices** (#229, `initrd/pc_init.c`): pc-init attaches `system.img`, `data.img`, the
+add-ons, the live stick's `userdata.img` and an ISO kept as a file (Ventoy) with `LO_FLAGS_DIRECT_IO`, as apexd does for
+the APEXes. The loop device then reads the disk straight into the page cache of the file system inside it; before,
+every read went through a second page cache of the image file, with that file's own read-ahead on top. The kernel
+keeps direct I/O only when the loop device's block size is at least the alignment the image file needs, so pc-init
+sets it to that alignment: `statx(STATX_DIOALIGN)` where the file system reports it (ext4, f2fs), else the logical
+block size of the disk under it (512 bytes on most disks, 4096 on 4Kn ones). A file system without direct I/O (ISO
+9660: the live ISO's system on a DVD or a stick) keeps 512-byte blocks and the page cache, as before; so does an image
+that does not mount on the larger block size (pc-init tries again the old way). The kernel log says which one each
+loop device got (`pc-init: loop0: /mnt/src/lineage/system.img, direct I/O on, 512-byte blocks`), and
+`/sys/block/loop0/loop/dio` reads `1`.
+
 ## Bit-perfect USB audio
 
 Music to a USB DAC can go out unchanged (#317): no AudioFlinger mixing, resampling or volume, at the rate, format

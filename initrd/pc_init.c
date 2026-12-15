@@ -928,6 +928,10 @@ static int find_install(const struct options *o, struct plan *p)
 #define NODE_TRIES 50
 #define LOOP_BLOCK_SIZE 512
 #define NODE_WAIT_US 20000
+/* The largest loop block size each kind of file system mounts on: the images (ext4, EROFS, f2fs) have
+ * 4 KiB blocks, an ISO 2 KiB sectors. */
+#define IMAGE_MAX_BLOCK 4096
+#define ISO_MAX_BLOCK 2048
 
 static int open_when_present(const char *path, int flags)
 {
@@ -940,9 +944,70 @@ static int open_when_present(const char *path, int flags)
 	return -1;
 }
 
+static unsigned read_number(const char *path)
+{
+	char text[32];
+	read_file(path, text, sizeof text);
+	return (unsigned)strtoul(text, NULL, 10);
+}
+
+/* The logical block size of the disk that holds a file system: /sys/dev/block/MAJ:MIN is the disk
+ * itself, or one of its partitions (whose queue/ is the disk's, one folder up). 0 when there is none
+ * (btrfs and the other file systems with an anonymous device number). */
+static unsigned disk_block_size(dev_t dev)
+{
+	char path[96];
+	snprintf(path, sizeof path, "/sys/dev/block/%u:%u/queue/logical_block_size", major(dev), minor(dev));
+	unsigned size = read_number(path);
+	snprintf(path, sizeof path, "/sys/dev/block/%u:%u/../queue/logical_block_size", major(dev), minor(dev));
+	return size ? size : read_number(path);
+}
+
+/* The alignment direct I/O on the file needs, worked out as the kernel's loop driver does it
+ * (loop_query_min_dio_size): what statx(STATX_DIOALIGN) reports where the file system answers it (ext4,
+ * f2fs), else the logical block size of the disk under it. 0 when the file system has no direct I/O at
+ * all (ISO 9660: the live ISO's system image on a CD or USB stick). */
+static unsigned dio_alignment(const char *file)
+{
+	int probe = open(file, O_RDONLY | O_DIRECT | O_CLOEXEC);
+	if (probe < 0)
+		return 0;
+	struct statx st;
+	int known = !statx(probe, "", AT_EMPTY_PATH, STATX_DIOALIGN, &st) && (st.stx_mask & STATX_DIOALIGN);
+	close(probe);
+	if (known)
+		return st.stx_dio_offset_align;
+	struct stat sb;
+	unsigned size = stat(file, &sb) ? 0 : disk_block_size(sb.st_dev);
+	return size ? size : LOOP_BLOCK_SIZE;
+}
+
+/* A power of two from 512 bytes to max_block: a block size the loop device and the file system inside
+ * both take. */
+static int fits_block(unsigned block, unsigned max_block)
+{
+	return block >= LOOP_BLOCK_SIZE && block <= max_block && !(block & (block - 1));
+}
+
+static void report_dio(int n, const char *file, unsigned block)
+{
+	char path[64], dio[8];
+	snprintf(path, sizeof path, "/sys/block/loop%d/loop/dio", n);
+	read_file(path, dio, sizeof dio);
+	say("loop%d: %s, direct I/O %s, %u-byte blocks", n, file, dio[0] == '1' ? "on" : "off", block);
+}
+
 /* Returns the open loop device: the caller mounts it, then closes it. The device is set to clear
- * itself on last close (LO_FLAGS_AUTOCLEAR), so closing before the mount would undo it. */
-static int attach_loop(const char *file, int read_only, char *dev, size_t len)
+ * itself on last close (LO_FLAGS_AUTOCLEAR), so closing before the mount would undo it.
+ *
+ * With max_block, direct I/O (#229): the loop device reads the disk straight into its own page cache,
+ * where the default goes through a second page cache of the image file. On a hard disk that second copy
+ * took memory, and the image file's own read-ahead added reads, while apps started (I/O pressure above
+ * 90% for minutes after boot). The kernel only keeps direct I/O when the loop device's block size is at
+ * least the alignment the backing file needs, so the block size is that alignment. A file system without
+ * direct I/O (ISO 9660), or an alignment above max_block, keeps the 512-byte blocks and the page cache
+ * as before (a CD has 2048-byte sectors). max_block 0 asks for that plain setup. */
+static int attach_loop(const char *file, int read_only, unsigned max_block, char *dev, size_t len)
 {
 	int ctl = open("/dev/loop-control", O_RDWR | O_CLOEXEC);
 	int n = ctl >= 0 ? ioctl(ctl, LOOP_CTL_GET_FREE) : -1;
@@ -951,15 +1016,19 @@ static int attach_loop(const char *file, int read_only, char *dev, size_t len)
 	if (n < 0)
 		return -1;
 	snprintf(dev, len, "/dev/loop%d", n);
+	unsigned align = max_block ? dio_alignment(file) : 0;
+	int dio = fits_block(align, max_block);
 	int backing = open(file, (read_only ? O_RDONLY : O_RDWR) | O_CLOEXEC);
 	int loop = open_when_present(dev, (read_only ? O_RDONLY : O_RDWR) | O_CLOEXEC);
-	/* 512-byte blocks whatever disk holds the image (a CD has 2048-byte sectors). */
 	struct loop_config cfg = { .fd = (unsigned)backing,
-				   .block_size = LOOP_BLOCK_SIZE,
-				   .info = { .lo_flags = LO_FLAGS_AUTOCLEAR | (read_only ? LO_FLAGS_READ_ONLY : 0) } };
+				   .block_size = dio ? align : LOOP_BLOCK_SIZE,
+				   .info = { .lo_flags = LO_FLAGS_AUTOCLEAR | (read_only ? LO_FLAGS_READ_ONLY : 0) |
+							 (dio ? LO_FLAGS_DIRECT_IO : 0) } };
 	int ok = backing >= 0 && loop >= 0 && !ioctl(loop, LOOP_CONFIGURE, &cfg);
 	if (!ok)
 		say("cannot attach %s to %s: %s", file, dev, strerror(errno));
+	if (ok)
+		report_dio(n, file, cfg.block_size);
 	if (backing >= 0)
 		close(backing);
 	if (!ok && loop >= 0)
@@ -967,20 +1036,38 @@ static int attach_loop(const char *file, int read_only, char *dev, size_t len)
 	return ok ? loop : -1;
 }
 
+/* FILE through a loop device on target, as the first of the file systems in fs that mounts. Direct I/O
+ * first; when that fails (a file system with blocks smaller than the disk's sectors cannot mount on its
+ * block size), again with 512-byte blocks and the page cache. errno is the last mount's. */
+static int mount_loop(const char *file, const char *target, const char *const *fs, size_t count,
+		      unsigned long flags, unsigned max_block)
+{
+	static const unsigned NO_DIO = 0;
+	const unsigned tries[] = { max_block, NO_DIO };
+	int mounted = 0;
+	for (size_t t = 0; t < sizeof tries / sizeof *tries && !mounted; t++) {
+		char dev[64];
+		int loop = attach_loop(file, (flags & MS_RDONLY) != 0, tries[t], dev, sizeof dev);
+		for (size_t i = 0; loop >= 0 && i < count && !mounted; i++)
+			mounted = !mount(dev, target, fs[i], flags, NULL);
+		int err = errno;
+		if (loop >= 0)
+			close(loop);
+		errno = err;
+	}
+	return mounted ? 0 : -1;
+}
+
 /* The partition at SRC_MOUNT stays mounted: the ISO's loop device keeps the file open. */
 static int find_in_isos(const struct options *o, struct plan *p)
 {
+	static const char *const ISO_FS[] = { "iso9660" };
 	struct iso_list l;
 	find_isos(SRC_MOUNT, o, &l);
 	for (size_t i = 0; i < l.count; i++) {
-		char file[PATH_MAX * 2], dev[64];
+		char file[PATH_MAX * 2];
 		snprintf(file, sizeof file, "%s/%s", SRC_MOUNT, l.path[i]);
-		int loop = attach_loop(file, 1, dev, sizeof dev);
-		if (loop < 0)
-			continue;
-		int mounted = !mount(dev, ISO_MOUNT, "iso9660", MS_RDONLY, NULL);
-		close(loop);
-		if (!mounted)
+		if (mount_loop(file, ISO_MOUNT, ISO_FS, 1, MS_RDONLY, ISO_MAX_BLOCK))
 			continue;
 		if (!make_plan(ISO_MOUNT, o, p)) {
 			snprintf(p->root, sizeof p->root, "%s", ISO_MOUNT);
@@ -994,19 +1081,10 @@ static int find_in_isos(const struct options *o, struct plan *p)
 
 static int mount_image(const char *file, const char *target, unsigned long flags)
 {
-	char dev[64];
-	int loop = attach_loop(file, (flags & MS_RDONLY) != 0, dev, sizeof dev);
-	if (loop < 0)
-		return -1;
 	static const char *const IMAGE_FS[] = { "ext4", "erofs", "f2fs" };
-	int mounted = 0;
-	for (size_t i = 0; i < sizeof IMAGE_FS / sizeof *IMAGE_FS && !mounted; i++)
-		mounted = !mount(dev, target, IMAGE_FS[i], flags, NULL);
-	int err = errno;
-	close(loop);
-	if (mounted)
+	if (!mount_loop(file, target, IMAGE_FS, sizeof IMAGE_FS / sizeof *IMAGE_FS, flags, IMAGE_MAX_BLOCK))
 		return 0;
-	say("cannot mount %s (%s): %s", file, dev, strerror(err));
+	say("cannot mount %s: %s", file, strerror(errno));
 	return -1;
 }
 
