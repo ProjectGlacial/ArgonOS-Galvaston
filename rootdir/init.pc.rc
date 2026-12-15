@@ -66,6 +66,18 @@ on property:sys.boot_completed=1
 on property:sys.boot_completed=1 && property:persist.vendor.pc.mem_sleep=*
     exec_background - root root -- /system/bin/sh /vendor/bin/pc-wakeup.sh mem_sleep
 
+# The sleep trace (#326), Diagnostics > Logs or `setprop persist.sys.pc.pm_trace true`: pc-wakeup.sh turns the
+# kernel's pm_trace on or off and starts or stops pc_pm_trace_clock, which asks for the network time after each wake.
+# The plain pc-wakeup.sh run above writes what a hang under the trace left in the RTC into the hung boot's logs.
+on property:sys.boot_completed=1 && property:persist.sys.pc.pm_trace=*
+    exec_background - root root -- /system/bin/sh /vendor/bin/pc-wakeup.sh pm_trace
+
+service pc_pm_trace_clock /system/bin/sh /vendor/bin/pc-wakeup.sh clock
+    user root
+    group root
+    disabled
+    oneshot
+
 on property:sys.boot_completed=1 && property:vendor.pc.guest=true
     exec - system system -- /system/bin/svc power stayon true
 

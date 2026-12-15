@@ -9,3 +9,5 @@ set_prop(system_app, ctl_pc_facetimehd_fw_prop)
 set_prop(system_app, pc_display_settings_prop)
 # Settings > Sound: bit-perfect output to a USB DAC for the audio policy.
 set_prop(system_app, pc_audio_settings_prop)
+# Diagnostics > Logs > Sleep trace: the kernel's pm_trace for pc-wakeup.sh (#326).
+set_prop(system_app, pc_sleep_settings_prop)

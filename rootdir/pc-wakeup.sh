@@ -23,6 +23,100 @@ set_mem_sleep() {
 }
 [ "$1" = mem_sleep ] && { set_mem_sleep; exit 0; }
 
+# Sleep trace (#326). A PC that hangs while it goes to sleep or wakes up leaves nothing in the logs: userspace is
+# frozen by then, and the device suspend watchdog only covers a driver callback that never returns. With
+# persist.sys.pc.pm_trace true (Diagnostics > Logs > Sleep trace, or setprop), the kernel's pm_trace writes a hash of
+# each device it suspends or resumes, and of the line in drivers/base/power/main.c, into the RTC: the one thing a
+# hard reset keeps. The next boot's kernel reads it back ("PM:   Magic number: user:file:device", then "hash matches"
+# for the line and for the devices) and report_pm_trace writes it beside the hung boot's logs.
+# What it costs while on: devices suspend one after another (no async suspend), so sleep and wake take longer, and the
+# RTC holds the hash instead of the time. The clock then does not count the time spent asleep (kernel patch 0053
+# keeps it from jumping), so pc_pm_trace_clock asks for the network time after each wake; with automatic time on,
+# Android sets the clock and writes it back into the RTC. Without a network, or with automatic time off, the clock
+# stays behind, and another system on the PC reads a wrong time from the RTC until it syncs: hence off by default.
+LOGS=/metadata/pc-logs
+PM_TRACE_MARK=pm-trace.on  # in the boot's log folder while the trace is on
+
+share_file() { chgrp system "$1"; chmod 0640 "$1"; } 2>/dev/null
+
+set_pm_trace() {
+    case $(getprop persist.sys.pc.pm_trace) in 1|true) on=1 clock=start ;; *) on=0 clock=stop ;; esac
+    echo $on > /sys/power/pm_trace || return 0
+    mark=$LOGS/boot-1/$PM_TRACE_MARK
+    rm -f "$mark"
+    [ $on = 1 ] && echo "pm_trace on since $(date) (uptime $(cut -d' ' -f1 /proc/uptime) s)" > "$mark" &&
+        share_file "$mark"
+    setprop ctl.$clock pc_pm_trace_clock
+}
+[ "$1" = pm_trace ] && { set_pm_trace; exit 0; }
+
+# pc_pm_trace_clock (init.pc.rc): after each wake with the trace on the kernel logs "Possible incorrect RTC due to
+# pm_trace". The time is then asked from the network (NetworkTimeUpdateService's force_refresh, every 30 s for
+# 10 minutes while there is no network); the time detector sets the clock from it and Android writes it into the RTC.
+# One request at a time: a PC that wakes for a few seconds every few minutes would start one per wake.
+fix_clock() {
+    tries=20
+    while [ $tries -gt 0 ]; do
+        [ "$(cmd network_time_update_service force_refresh 2>/dev/null)" = true ] && return 0
+        tries=$((tries - 1))
+        sleep 30
+    done
+    log -p w -t pc-pm-trace "no network time after the wake: the clock stays behind by the time spent asleep"
+}
+# /dev/kmsg starts with the messages already logged; the line each watcher run writes marks where the new ones begin.
+watch_clock() {
+    mark="pc-pm-trace: clock watcher $$ started at $(cut -d' ' -f1 /proc/uptime)"
+    echo "$mark" > /dev/kmsg
+    started=0 fixer=
+    cat /dev/kmsg | while IFS= read -r line; do
+        case $line in
+            *"$mark"*) started=1 ;;
+            *"incorrect RTC due to pm_trace"*)
+                [ $started = 1 ] || continue
+                [ -n "$fixer" ] && kill -0 "$fixer" 2>/dev/null && continue
+                fix_clock & fixer=$!
+                ;;
+        esac
+    done
+}
+[ "$1" = clock ] && { while :; do watch_clock; sleep 5; done; }
+
+# The boot before this one slept with the trace on: what this boot's kernel read from the RTC goes into that boot's
+# folder (pm-trace.txt, in the Diagnostics zip) and into the log. That boot hung in a sleep or wake when its last
+# "PM: suspend entry" has no "PM: suspend exit" after it; after a wake that finished, the RTC still holds the hash of
+# that wake's last step, which names no fault. kernel.txt counts only when pc-init did not stop it at 4 MB.
+read_last_sleep_step() {
+    grep -h 'PM *: suspend e[nx]' $(ls -r "$1"/logcat.txt* 2>/dev/null) </dev/null 2>/dev/null | tail -n 1
+    [ "$(wc -c < "$1/kernel.txt" 2>/dev/null)" -lt 4194304 ] 2>/dev/null &&
+        grep -h 'PM *: suspend e[nx]' "$1/kernel.txt" 2>/dev/null | tail -n 1
+}
+report_pm_trace() {
+    hung=$LOGS/boot-2
+    [ -e "$hung/$PM_TRACE_MARK" ] || return 0
+    rm -f "$hung/$PM_TRACE_MARK"
+    steps=$(read_last_sleep_step "$hung")
+    verdict="the last sleep finished: the hash below is from that wake's last step and names no fault"
+    case $steps in *entry*)
+        verdict="the PC stopped during a sleep or a wake: the last device the kernel worked on is named below" ;;
+    esac
+    rtc=$(grep -hE 'Magic number|hash matches' "$LOGS/boot-1/kernel.txt" 2>/dev/null)
+    [ -n "$rtc" ] || rtc=$(dmesg | grep -E 'Magic number|hash matches')
+    report="$hung/pm-trace.txt"
+    {
+        echo "Sleep trace (persist.sys.pc.pm_trace): $verdict."
+        echo "Last sleep step logged by this boot:"
+        echo "${steps:-  (none)}"
+        echo "What the next boot's kernel read from the RTC (a line of drivers/base/power/main.c, then the devices):"
+        echo "${rtc:-  (nothing)}"
+        echo "Drivers of the devices that match the hash (/sys/power/pm_trace_dev_match):"
+        cat /sys/power/pm_trace_dev_match 2>/dev/null
+    } > "$report"
+    share_file "$report"
+    while IFS= read -r line; do
+        log -p w -t pc-pm-trace "previous boot: $line"
+    done < "$report"
+}
+
 # I2C input devices: INPUT_PROP_POINTER (bit 0, touchpads) or INPUT_PROP_DIRECT (bit 1, touch screens).
 for props in /sys/bus/i2c/devices/*/*/input/input*/properties \
              /sys/bus/i2c/devices/*/*/*/input/input*/properties; do
@@ -77,4 +171,5 @@ for dev in /sys/bus/pci/devices/*; do
     [ -w "$dev/power/wakeup" ] && echo disabled > "$dev/power/wakeup"
 done
 set_mem_sleep
+report_pm_trace
 exit 0

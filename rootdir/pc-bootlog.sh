@@ -27,6 +27,22 @@ save_pstore() {
 	cp /sys/fs/pstore/* "$crashed/pstore/" && rm -f /sys/fs/pstore/*
 }
 
+# The firmware's ACPI tables that describe the devices, the DSDT and every SSDT (dynamic ones too, loaded at boot),
+# for sleep and wake bugs inside the firmware's methods (#326: _PS0 of a MacBook's USB controller ran into its loop
+# timeout). They are named the way `acpidump -b` names them, so `iasl -d dsdt.dat` reads them, and the Diagnostics zip
+# carries them unchanged. Only these: other tables hold nothing about the devices, and MSDM holds a Windows key.
+save_acpi_tables() {
+	tables=/sys/firmware/acpi/tables
+	acpi=$dir/acpi
+	rm -rf "$acpi"
+	mkdir -p "$acpi" || return 0
+	for table in "$tables"/DSDT "$tables"/SSDT* "$tables"/dynamic/SSDT*; do
+		[ -f "$table" ] || continue
+		name=${table#"$tables"/}
+		cp "$table" "$acpi/$(echo "$name" | tr 'A-Z/' 'a-z_').dat"
+	done
+}
+
 # The Diagnostics app (system uid) saves these logs in its zip: the folders belong to the system group and
 # pass it on to the files logcat makes later (setgid; its umask leaves them readable by the group).
 share_with_system() {
@@ -34,9 +50,11 @@ share_with_system() {
 	chmod 2750 "$dir" "$dir"/boot-*
 	chmod 0640 "$dir"/boot-*/*.txt* "$dir"/boot-*/boot_id
 	[ -d "$dir/boot-2/pstore" ] && chmod 2750 "$dir/boot-2/pstore" && chmod 0640 "$dir"/boot-2/pstore/*
+	chmod 2750 "$dir/acpi" && chmod 0640 "$dir"/acpi/*
 } 2>/dev/null
 
 rotate
 save_pstore
+save_acpi_tables
 share_with_system
 exit 0

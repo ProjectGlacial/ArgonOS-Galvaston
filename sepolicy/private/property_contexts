@@ -20,6 +20,9 @@ persist.sys.pc.modem.apn_mnc u:object_r:pc_modem_settings_prop:s0 exact string
 persist.sys.pc.modem.apn_type u:object_r:pc_modem_settings_prop:s0 exact string
 persist.sys.pc.modem.apn_protocol u:object_r:pc_modem_settings_prop:s0 exact string
 persist.sys.pc.modem.apn_roaming_protocol u:object_r:pc_modem_settings_prop:s0 exact string
+# Diagnostics > Logs > Sleep trace: the kernel's pm_trace, read by pc-wakeup.sh (#326).
+persist.sys.pc.pm_trace u:object_r:pc_sleep_settings_prop:s0 exact bool
+
 # Diagnostics > Camera starts the FaceTime HD firmware download (rootdir/pc-facetimehd-firmware.sh).
 ctl.start$pc-facetimehd-fw u:object_r:ctl_pc_facetimehd_fw_prop:s0
 

@@ -1,0 +1,48 @@
+From: LineageOS for PCs (issue #326)
+Subject: [PATCH] rtc: class: take no sleep time from an RTC that pm_trace overwrote
+
+With /sys/power/pm_trace on, every device suspend and resume step writes a
+hash of the device and the source line into the CMOS RTC, so that a hang
+leaves the culprit there for the next boot. mach_get_cmos_time() knows
+this and returns 0 while pm_trace_rtc_abused is set, so timekeeping
+injects no sleep time from the persistent clock on resume and leaves
+suspend_timing_needed set.
+
+rtc_resume() then runs for rtc0 with old_rtc and old_system still zero
+(rtc_suspend() is skipped because a persistent clock exists) and reads
+the hash back as a date. When that date lies after the current time, the
+difference is injected as sleep time: CLOCK_REALTIME and CLOCK_BOOTTIME
+jump forward by up to several decades, and BOOTTIME cannot be set back.
+
+Skip rtc_resume() while pm_trace_rtc_valid() is false, as the persistent
+clock does. The clock then stays behind by the time spent asleep, as the
+kernel's "Possible incorrect RTC due to pm_trace" warning says, and
+userspace sets it again (network time). Nothing changes with pm_trace off.
+
+---
+--- a/drivers/rtc/class.c
++++ b/drivers/rtc/class.c
+@@ -15,6 +15,7 @@
+ #include <linux/rtc.h>
+ #include <linux/kdev_t.h>
+ #include <linux/idr.h>
++#include <linux/pm-trace.h>
+ #include <linux/slab.h>
+ #include <linux/workqueue.h>
+ 
+@@ -153,6 +154,15 @@
+ 	if (timekeeping_rtc_skipresume())
+ 		return 0;
+ 
++	/*
++	 * pm_trace wrote a hash into the RTC during this suspend: it holds
++	 * no time, and a sleep time taken from it can move the clock by
++	 * decades. The persistent clock ignores it the same way
++	 * (mach_get_cmos_time()).
++	 */
++	if (!pm_trace_rtc_valid())
++		return 0;
++
+ 	rtc_hctosys_ret = -ENODEV;
+ 	if (strcmp(dev_name(&rtc->dev), CONFIG_RTC_HCTOSYS_DEVICE) != 0)
+ 		return 0;
