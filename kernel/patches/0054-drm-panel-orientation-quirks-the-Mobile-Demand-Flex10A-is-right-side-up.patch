@@ -1,0 +1,32 @@
+From: LineageOS for PCs (issue #294)
+Subject: [PATCH] drm: panel-orientation-quirks: the Mobile Demand Flex10A is right side up
+
+The Mobile Demand Flex10A (Cherry Trail rugged laptop with a keyboard dock)
+has an 800x1280 portrait DSI panel mounted in a landscape case with the top
+of the panel on the left side: the firmware's screens are sideways and the
+screen had to be rotated by hand.
+
+Add the quirk, so the connector's panel orientation is right side up, as on
+the Steam Deck: the console turns with it and userspace knows the display is
+landscape and turns touch input to match.
+
+The entry matches the DMI strings the reporter read on the machine.
+
+---
+diff --git a/drivers/gpu/drm/drm_panel_orientation_quirks.c b/drivers/gpu/drm/drm_panel_orientation_quirks.c
+--- a/drivers/gpu/drm/drm_panel_orientation_quirks.c
++++ b/drivers/gpu/drm/drm_panel_orientation_quirks.c
+@@ -461,6 +461,13 @@
+ 		 DMI_MATCH(DMI_PRODUCT_VERSION, "Blade3-10A-001"),
+ 		},
+ 		.driver_data = (void *)&lcd1600x2560_rightside_up,
++	}, {	/* Mobile Demand Flex10A */
++		.matches = {
++		  DMI_EXACT_MATCH(DMI_SYS_VENDOR, "MobileDemand"),
++		  DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Flex10A"),
++		  DMI_EXACT_MATCH(DMI_BOARD_NAME, "02.PMA.EMH88111V03"),
++		},
++		.driver_data = (void *)&lcd800x1280_rightside_up,
+ 	}, {	/* Nanote UMPC-01 */
+ 		.matches = {
+ 		 DMI_MATCH(DMI_SYS_VENDOR, "RWC CO.,LTD"),
