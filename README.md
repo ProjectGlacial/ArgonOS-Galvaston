@@ -1163,6 +1163,12 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   only for use with a Broadcom Product", under that agreement and with a copy of it, and makes the distributor
   defend and indemnify Broadcom against third-party claims. The module is proprietary (`MIXED/Proprietary`
   taints the kernel); the wrapper around it only carries open patches.
+- **Wi-Fi power saving**: Settings > Network & internet > Internet > Network preferences has a Wi-Fi power saving
+  switch, on by default (`Settings.Global pc_wifi_power_save`, unset or 1 = on, 0 = off). Off keeps the adapter out of
+  power save on every path (connect, DHCP, Wi-Fi locks): `ClientModeImpl.setPowerSave` in packages/modules/Wifi sends
+  power save off while the key is 0, and the change applies at once. It is for streams, games and calls that lag on
+  drivers whose power save adds latency, such as `wl` on a MacBook Air, where a stream inside a browser web app never
+  gets the low-latency Wi-Fi lock (#325).
 - **Audio**: `pc-audio.sh` makes the first analog card card 0 and raises its levels (by suffix, when a codec's
   controls carry none of the usual names, and it logs the codec's subsystem id, #139); HD Audio capture uses a
   48 kHz stereo profile with the capture unmuted; SOF cards (Surface Pro 7) get their DMIC microphones, and Intel
