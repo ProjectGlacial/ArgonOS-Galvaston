@@ -130,10 +130,14 @@ static int drives_panel(int minor)
 		if (glob(panel_status_patterns[i], 0, NULL, &found))
 			continue;
 		for (size_t n = 0; n < found.gl_pathc; n++) {
-			char dir[PATH_MAX], owner[PATH_MAX];
-			snprintf(dir, sizeof dir, "%s", found.gl_pathv[n]);
-			*strrchr(dir, '/') = '\0';
-			if (is_connected(found.gl_pathv[n]) && read_pci_path(dir, owner) && !strcmp(owner, gpu)) {
+			/* A connector's device link is its card (.../0000:00:02.0/drm/card1); the card's device
+			 * link is the PCI device the render node points at. Comparing the card itself never
+			 * matched, so Vulkan fell back to the last node, the AMD GPU of an Intel + AMD laptop,
+			 * and drew into Intel-tiled buffers as stripes (#233). */
+			char card[PATH_MAX], owner[PATH_MAX];
+			snprintf(card, sizeof card, "%s", found.gl_pathv[n]);
+			strcpy(strrchr(card, '/'), "/device");
+			if (is_connected(found.gl_pathv[n]) && read_pci_path(card, owner) && !strcmp(owner, gpu)) {
 				globfree(&found);
 				return 1;
 			}
@@ -177,8 +181,10 @@ static const char *find_driver(void)
 		const char *lib = version ? vulkan_driver_for(version->name, read_gpu_id(fd, version->name)) : NULL;
 		drmFreeVersion(version);
 		close(fd);
-		if (lib)
+		if (lib) {
+			ALOGI("Vulkan on %s (%s)", node, lib);
 			return lib;
+		}
 	}
 	return NULL;
 }
