@@ -1156,9 +1156,23 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   the raw format mainline `silead.c` loads (as in onitake/gsl-firmware). It uses `unzip`, `od`, `awk` and `xxd`. The
   result is kept in `/metadata/pc-firmware/silead`, bound over the empty placeholder `silead/gsl3680-mobiledemand-flex10a.fw`
   (at post-fs on later boots), and `silead_ts` is bound to the device again once per boot (marker in `/dev`).
-  `persist.vendor.pc.touchfw.download=0` turns the download off; log: `logcat -s pc-touch-firmware`. The panel's
-  orientation is not known: no swap or invert flag is set, so the axes may need `touchscreen-swapped-x-y` or
-  `touchscreen-inverted-x/y` in the patch once the reporter's `getevent -l` shows where the corners land.
+  `persist.vendor.pc.touchfw.download=0` turns the download off; log: `logcat -s pc-touch-firmware`.
+
+  **Screen and touch orientation of the Flex10A (#294).** The panel is 800x1280 portrait (DSI), mounted in the landscape
+  case with its top on the left, so the firmware's screens are sideways. Kernel patch `0054` adds it to
+  `drm_panel_orientation_quirks` (same DMI, exact match) as right side up, the Steam Deck's entry: the connector's
+  `panel orientation` property reaches SurfaceFlinger through drm_hwcomposer's `getDisplayPhysicalOrientation`
+  (`ROT_90`), Android takes the display as landscape (1280x800, install orientation 90) with no manual rotation, and
+  the console turns too. Touch follows it the way it does on the Deck: the input viewport carries the install
+  orientation (frameworks/base, #283) and `TouchInputMapper` undoes it for a built-in touch screen
+  (frameworks/native, #283), before the display rotation, so the touch screen must report in the panel's own frame.
+  The Silead controller's x runs along the panel's long side (the 1984 of the size; with the screen turned by hand,
+  a swipe from the left edge to the right moved like a swipe up from the bottom), so `0049` sets
+  `touchscreen-swapped-x-y`. No IDC file is needed: `silead_ts` is on I2C, so it is a built-in touch screen,
+  orientation-aware by default and tied to the built-in display. The direction of the panel's short axis was not
+  reported; if a touch at the top left lands at the bottom left (or top right), `touchscreen-inverted-y` (or
+  `-inverted-x`, on the controller's axes, before the swap) goes into `0049`. A rotation chosen by hand before this
+  stays saved and now applies on top of the landscape one: set the screen back to its normal rotation once.
 
   **b43 firmware (#367).** `b43` drives the 802.11n Broadcom cards that stay on the `bcma` and `ssb` bridges, such as
   the BCM43228 of the Dell Latitude E6430 (`14e4:4359`, 802.11 core revision 30, N-PHY), but runs them with Broadcom's
