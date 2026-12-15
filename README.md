@@ -886,7 +886,14 @@ how long it slept. batterystats and `dumpsys suspend_control_internal` show them
   (it looked for the bind flags in the wrong field): on a screen whose width is not a multiple of 64 pixels (1680,
   1440, 1366) the display stopped and the screen froze (#340). `patches/external/mesa3d/0007` gives them 256 bytes,
   and `kernel/patches/0052` refuses a plane whose linear pitch the display cannot read, so drm_hwcomposer composes
-  that layer on the GPU instead.
+  that layer on the GPU instead. Texture clears (`glClearTexImage`, used by Skia and Chrome) read a plain surface
+  template as nouveau's own surface and set up the render target from stack garbage: the GPU trapped
+  (`RT_WIDTH_OVERRUN`, PTE write faults, `DATA_ERROR` on method `0x19d0`), the channel was killed and the app or
+  SurfaceFlinger restarted, back to the login screen (#340). `patches/external/mesa3d/0008`-`0010` are Mesa's own
+  fixes for it, backported. `0011`: a killed channel no longer crashes Mesa in `pushbuf_dump` (the rejected pushbuf
+  zeroed the memory limits); a robust context gets a reset status, any other ends with
+  `nouveau: the kernel killed the GPU channel` in logcat, and `nvc0: linear render target ...` names a linear
+  render target the 3D engine cannot use.
 - **Processor**: Android's x86_64 build needs SSSE3, SSE4.1, **SSE4.2** and **POPCNT** (Intel Core 1st
   generation or newer, AMD Bulldozer or Jaguar or newer). A Core 2 starts the kernel and then panics when
   `init` meets an unknown instruction (`Attempted to kill init! exitcode=0x00000004`).
