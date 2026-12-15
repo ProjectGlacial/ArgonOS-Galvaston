@@ -1849,8 +1849,10 @@ Two more options sit next to it in Settings > System:
   following the taskbar through `Settings.System` `pc_bar_revealed` while it is attached, and Settings hides the top
   bar switch. The taskbar's hide button (`pc_bar_hide_button`) writes `pc_taskbar_autohide`. Both replace
   `pc_bar_autohide`: `SettingsProvider` (database version 239) copies its value to both once, and keeps it. SystemUI
-  restarts when either changes, and `PcBarCrashGuard` turns both off. Same screen as the layout (Settings > System >
-  Taskbar).
+  restarts when the top bar's changes; the taskbar's is followed live (`PcSingleBarTaskbarStartable`, the shell's
+  `DisplayController`), since a restart showed the lock screen on every click of the hide button (#298). A user
+  switch to someone with another value still restarts it. `PcBarCrashGuard` turns both off. Same screen as the
+  layout (Settings > System > Taskbar).
 - **Transparency and blur** (`pc_ui_blur`, 1 when unset, #248): the taskbar, the top bar, the shade panels, the app
   library, the top bar's calendar and media popups and the clipboard panel (PcClipboard, #346) are frosted, a
   translucent tone of the wallpaper palette (secondary, `system_accent2_50` at 60% on the bars and 70% on the panels
