@@ -1,0 +1,60 @@
+From: LineageOS for PCs (issue #326)
+Subject: [PATCH] alarmtimer: suspend without the RTC alarm while pm_trace holds the RTC
+
+With /sys/power/pm_trace on, every device suspend step writes a hash of
+the device and the source line into the CMOS RTC and sets
+pm_trace_rtc_abused. From then until PM_POST_SUSPEND, cmos_read_time()
+returns -EIO.
+
+alarmtimer_suspend() runs after other devices have already written that
+hash. It ignores the failed rtc_read_time(), then rtc_timer_start() reads
+the time again in rtc_timer_enqueue(), gets -EIO and alarmtimer_suspend()
+returns it: "alarmtimer.0.auto: PM: failed to suspend: error -5". Android
+always has an alarm pending, so every suspend aborted and the PC never
+reached S3 while the trace was on (66 attempts in 58 minutes on the #326
+log), which hid the hang the trace was turned on for.
+
+When rtc_read_time() fails with -EIO while pm_trace_rtc_valid() is false,
+set no RTC wake alarm and let the suspend go on; say once in the log that
+alarms do not wake the system while pm_trace is on. Other RTC errors keep
+the old path and still abort the suspend from rtc_timer_start(). Nothing
+changes with pm_trace off or with CONFIG_PM_TRACE unset
+(pm_trace_rtc_valid() is then always true).
+
+The rest of suspend and resume already copes with the overwritten RTC:
+rtc_suspend() is skipped with a persistent clock and returns 0 on a read
+error, timekeeping_suspend()/timekeeping_resume() read 0 from
+mach_get_cmos_time() and inject no sleep time, rtc_resume() is skipped by
+0053, and cmos_suspend() reads no time.
+
+---
+--- a/kernel/time/alarmtimer.c
++++ b/kernel/time/alarmtimer.c
+@@ -21,6 +21,7 @@
+ #include <linux/alarmtimer.h>
+ #include <linux/mutex.h>
+ #include <linux/platform_device.h>
++#include <linux/pm-trace.h>
+ #include <linux/posix-timers.h>
+ #include <linux/workqueue.h>
+ #include <linux/freezer.h>
+@@ -267,7 +268,18 @@
+ 
+ 	/* Setup an rtc timer to fire that far in the future */
+ 	rtc_timer_cancel(rtc, &rtctimer);
+-	rtc_read_time(rtc, &tm);
++	ret = rtc_read_time(rtc, &tm);
++	/*
++	 * With /sys/power/pm_trace on, every device suspend step writes a
++	 * hash into the CMOS RTC, and the RTC driver refuses to read it as a
++	 * time (-EIO). No alarm can be set against it, and returning the
++	 * error aborts every suspend while an alarm is pending. Sleep
++	 * without the alarm wakeup instead, as long as the trace is on.
++	 */
++	if (ret == -EIO && !pm_trace_rtc_valid()) {
++		pr_warn_once("alarmtimer: pm_trace holds the RTC, alarms do not wake the system while it is on\n");
++		return 0;
++	}
+ 	now = rtc_tm_to_ktime(tm);
+ 
+ 	/*

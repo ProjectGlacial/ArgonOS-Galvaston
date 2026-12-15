@@ -907,8 +907,15 @@ kernel's own check). The source line tells whether the device was inside its cal
 finished it (the line of `TRACE_RESUME(error)`/`TRACE_SUSPEND(error)`: the hang came after it). Only while the trace was
 on: with it off the RTC holds the time, and a time read as a hash matches some device by chance (`msr msr0`,
 `acpi SMBUS:00` on a MacBook Pro 11,1).
-What it costs, hence off by default: devices suspend one at a time (`pm_trace` turns async suspend off), so sleep
-and wake are slower, which can also hide a race; and the RTC holds the hash instead of the time. The kernel then
+What it costs, hence off by default (the switch's hint asks to turn it off once the logs are saved): devices suspend
+one at a time (`pm_trace` turns async suspend off), so sleep and wake are slower, which can also hide a race; and the
+RTC holds the hash instead of the time. No RTC wake alarm can be set against it, so alarms and reminders do not wake
+the PC from sleep: the RTC driver refuses to read the time (`-EIO`) once the first device has written its hash, and
+`alarmtimer_suspend()` returned that error, which aborted every sleep while Android had an alarm pending
+(`alarmtimer.0.auto: PM: failed to suspend: error -5`, last resume reason
+`Abort: Device alarmtimer.0.auto failed to suspend: error -5`, never S3). `kernel/patches/0055-*` sets no wake alarm
+in that case and lets the sleep go on, and logs once
+`alarmtimer: pm_trace holds the RTC, alarms do not wake the system while it is on`. The kernel also
 counts no time spent asleep: `kernel/patches/0053-*` stops `rtc_resume()` from reading the hash as a date, which moved
 the clock, and `CLOCK_BOOTTIME`, forward by up to decades whenever the hash read as a later date. After each wake
 the kernel logs `Possible incorrect RTC due to pm_trace`, and `pc_pm_trace_clock` (`pc-wakeup.sh clock`, started and
