@@ -75,11 +75,11 @@ PRODUCT_VENDOR_PROPERTIES += debug.stagefright.c2inputsurface=-1
 PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/seccomp_policy/mediaswcodec.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/mediaswcodec.policy
 
-# drm_hwcomposer: overlay planes only on the PC's own panel (eDP, LVDS, DSI) while it is the only
-# display, so a still or video layer is not drawn again by the GPU on every frame (#351). With a
-# second display every screen uses only the primary and cursor planes: with overlay planes the
-# taskbar of a second monitor (AMD Renoir) vanished whenever the screen stood still.
-PRODUCT_VENDOR_PROPERTIES += ro.vendor.hwc.use_overlay_planes=panel
+# drm_hwcomposer: only the primary and cursor planes. "panel" (overlay planes on the PC's own panel) is
+# off again: on an AMD DCN 3.5 panel with Panel Replay the planner offered more planes than the display
+# core accepts and the machine hung or reset (#351, 20261215-1116). With overlay planes the taskbar of a
+# second monitor (AMD Renoir) also vanished whenever the screen stood still.
+PRODUCT_VENDOR_PROPERTIES += ro.vendor.hwc.use_overlay_planes=0
 
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.vulkan.level-1.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.level.xml \
