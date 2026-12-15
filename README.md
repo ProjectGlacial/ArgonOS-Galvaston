@@ -758,6 +758,20 @@ connect them (they are the card's analog PCM, card 0 device 0, as the stream ope
 DisplayPort jack is also an input device (line out and video out together): `WiredAccessoryManager` ignores those two switches,
 because `HdmiAudioJackObserver` connects displays with the PCM as their address.
 
+A desktop codec with a front and a rear microphone jack and a line in (a Realtek ALC897, #342) records through one
+converter, and its `Input Source` enum (`Rear Mic`, `Front Mic`, `Line`) picks the jack. The kernel switches that
+source by itself only when every input is a microphone (hda_generic's auto-mic, which a line in turns off), so it stayed
+on `Rear Mic` and a microphone in the front jack recorded silence. `pc-audio.sh` now runs `pc-mixer 0 mic`, which
+follows the `<item> Jack` control of each microphone item of an `Input Source` or `Capture Source` enum on the card's
+control events: the source becomes the microphone plugged in, the one plugged in last when both are (the front one
+when both are in at boot), the other one still in when the one in use is pulled, and the source it found at the start
+when none is left. Every source enum of that name gets the item (one per capture converter); the line in is never
+picked by itself. A card without such an enum, or whose microphone items have no jack control (laptops with auto-mic,
+SOF, USB), is left as it was and the command returns at once. Both microphones stay one Android input (the card's
+PCM 0, `Built-In Mic` or `Wired Headset Mic`): the AIDL audio HAL maps a device only to a card and a PCM, with no mixer
+setting per device, so offering them as two inputs would need new HAL code. Based on PR #342 by WANID01, which
+selected `Front Mic` on every input stream from the HAL.
+
 A desktop has no internal microphone, and a USB webcam's is the only one (#141). The Sonix onn. 4K Webcam (3938:1390)
 registered no capture PCM, so `0019` gives it a quirk (mixer errors ignored, and the new `SKIP_VALIDATION` flag, which
 accepts its descriptors as the `skip_validation` module parameter would, for this device only), and

@@ -24,11 +24,13 @@
  * or the sound server turns the switch on). There is one switch for each display PCM, and every one goes on.
  * A Bay Trail or Cherry Trail SST card (#328) also gets the DSP's route switches and the levels of its ES8316, NAU88L24 or RT5640.
  * "pc-mixer CARD digital" sets only those switches, for the cards that have no analog output.
+ * "pc-mixer CARD mic" follows the microphone jacks of a codec whose capture has one source at a time (#342).
  */
 #include <stdio.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sound/asound.h>
 #include <tinyalsa/asoundlib.h>
 
 static const char *const OUTPUTS[] = { "Master", "Speaker", "Headphone", "PCM", "Front", "Line Out", "Bass Speaker" };
@@ -338,10 +340,231 @@ static void set_sst(struct mixer *mixer)
 	}
 }
 
+/*
+ * A desktop codec with a front and a rear microphone jack and a line in (a Realtek ALC897, #342) records
+ * through one converter, and its "Input Source" enum (Rear Mic, Front Mic, Line) picks the jack. The kernel
+ * switches that source by itself only when every input is a microphone (hda_generic's auto-mic, which a line
+ * in turns off), so it stayed on its first item and a microphone in the front jack recorded silence.
+ * "pc-mixer CARD mic" follows the jacks: the source becomes the microphone that is plugged in, the one plugged
+ * in last when there are several (the front one when both are in at the start), and goes back to the item it
+ * found when the one in use is pulled and no other is in. Each microphone item is followed through its
+ * "<item> Jack" control, read on the card's control events (as HdmiAudioJackObserver does for the HDMI
+ * jacks); every source enum of that name gets the item (one per capture converter). It runs until the card
+ * goes away, and starts over when the card's controls are made again (a codec driver bound late). A card
+ * with no such enum, or none of whose microphone items has a jack control, returns at once untouched.
+ */
+#define MAX_SELECTS 4
+#define MAX_MICS 8
+
+struct mic {
+	const char *item;
+	struct mixer_ctl *jack;
+	int plugged;
+};
+
+struct mic_jacks {
+	struct mixer_ctl *selects[MAX_SELECTS];
+	unsigned num_selects;
+	struct mic mics[MAX_MICS];
+	unsigned num_mics;
+};
+
+/* The source selected when pc-mixer started, for when no microphone is left. */
+static char first_source[64];
+
+static int is_source_select(struct mixer_ctl *ctl)
+{
+	const char *name = mixer_ctl_get_name(ctl);
+	return name && mixer_ctl_get_type(ctl) == MIXER_CTL_TYPE_ENUM &&
+		(!strcmp(name, "Input Source") || !strcmp(name, "Capture Source"));
+}
+
+static int is_plugged(struct mixer_ctl *jack)
+{
+	return mixer_ctl_get_value(jack, 0) > 0;
+}
+
+static void add_mic(struct mixer *mixer, struct mic_jacks *jacks, const char *item)
+{
+	char name[64];
+	struct mixer_ctl *jack;
+	if (!item || !strstr(item, "Mic") || jacks->num_mics == MAX_MICS)
+		return;
+	snprintf(name, sizeof name, "%s Jack", item);
+	jack = mixer_get_ctl_by_name(mixer, name);
+	if (jack && mixer_ctl_get_type(jack) == MIXER_CTL_TYPE_BOOL)
+		jacks->mics[jacks->num_mics++] = (struct mic){ item, jack, is_plugged(jack) };
+}
+
+static int find_mic_jacks(struct mixer *mixer, struct mic_jacks *jacks)
+{
+	memset(jacks, 0, sizeof *jacks);
+	for (unsigned i = 0; i < mixer_get_num_ctls(mixer); i++) {
+		struct mixer_ctl *ctl = mixer_get_ctl(mixer, i);
+		if (is_source_select(ctl) && jacks->num_selects < MAX_SELECTS)
+			jacks->selects[jacks->num_selects++] = ctl;
+	}
+	if (!jacks->num_selects)
+		return 0;
+	for (unsigned i = 0; i < mixer_ctl_get_num_enums(jacks->selects[0]); i++)
+		add_mic(mixer, jacks, mixer_ctl_get_enum_string(jacks->selects[0], i));
+	return jacks->num_mics > 0;
+}
+
+static const char *selected_source(const struct mic_jacks *jacks)
+{
+	int value = mixer_ctl_get_value(jacks->selects[0], 0);
+	return value < 0 ? NULL : mixer_ctl_get_enum_string(jacks->selects[0], (unsigned)value);
+}
+
+static void select_source(const struct mic_jacks *jacks, const char *item)
+{
+	const char *now = selected_source(jacks);
+	if (!item || !*item || (now && !strcmp(now, item)))
+		return;
+	for (unsigned i = 0; i < jacks->num_selects; i++)
+		if (mixer_ctl_set_enum_by_string(jacks->selects[i], item))
+			printf("%s %u: %s not set\n", mixer_ctl_get_name(jacks->selects[i]), i, item);
+	printf("%s = %s\n", mixer_ctl_get_name(jacks->selects[0]), item);
+}
+
+static int is_front(const struct mic *mic)
+{
+	return strstr(mic->item, "Front") != NULL;
+}
+
+/* The microphone to record from among those plugged in: the front one, or else the first. NULL with none. */
+static const struct mic *plugged_mic(const struct mic_jacks *jacks)
+{
+	const struct mic *found = NULL;
+	for (unsigned i = 0; i < jacks->num_mics; i++) {
+		const struct mic *mic = &jacks->mics[i];
+		if (!mic->plugged)
+			continue;
+		if (is_front(mic))
+			return mic;
+		if (!found)
+			found = mic;
+	}
+	return found;
+}
+
+static int is_plugged_item(const struct mic_jacks *jacks, const char *item)
+{
+	for (unsigned i = 0; i < jacks->num_mics; i++)
+		if (jacks->mics[i].plugged && !strcmp(jacks->mics[i].item, item))
+			return 1;
+	return 0;
+}
+
+/*
+ * The first time, a plugged-in microphone is selected (the front one when both are in). After the card's
+ * controls were made again, a microphone that is still selected and plugged in stays.
+ */
+static void select_at_start(const struct mic_jacks *jacks)
+{
+	const char *now = selected_source(jacks);
+	const struct mic *mic = plugged_mic(jacks);
+	printf("%s = %s, microphone jacks:", mixer_ctl_get_name(jacks->selects[0]), now ? now : "?");
+	for (unsigned i = 0; i < jacks->num_mics; i++)
+		printf(" %s %s", jacks->mics[i].item, jacks->mics[i].plugged ? "in" : "out");
+	printf("\n");
+	if (!first_source[0]) {
+		if (now)
+			snprintf(first_source, sizeof first_source, "%s", now);
+	} else if (now && is_plugged_item(jacks, now)) {
+		return;
+	}
+	if (mic)
+		select_source(jacks, mic->item);
+}
+
+/*
+ * Reads the jacks again after a control event. A microphone just plugged in is selected; when the one in use
+ * was pulled out, another one still in is, or else the source found at the start.
+ */
+static void follow_jacks(struct mic_jacks *jacks)
+{
+	const char *now = selected_source(jacks);
+	const struct mic *newest = NULL;
+	int pulled = 0;
+	for (unsigned i = 0; i < jacks->num_mics; i++) {
+		struct mic *mic = &jacks->mics[i];
+		int plugged = is_plugged(mic->jack);
+		if (plugged == mic->plugged)
+			continue;
+		mic->plugged = plugged;
+		printf("%s Jack %s\n", mic->item, plugged ? "in" : "out");
+		if (plugged && (!newest || is_front(mic)))
+			newest = mic;
+		if (!plugged && now && !strcmp(now, mic->item))
+			pulled = 1;
+	}
+	if (!newest && pulled)
+		newest = plugged_mic(jacks);
+	if (newest)
+		select_source(jacks, newest->item);
+	else if (pulled)
+		select_source(jacks, first_source);
+}
+
+/* Whether a control event says the card's controls were removed or added (a codec driver bound again). */
+static int is_controls_change(const struct ctl_event *event)
+{
+	unsigned mask = event->data.elem.mask;
+	return event->type == SNDRV_CTL_EVENT_ELEM && (mask == SNDRV_CTL_EVENT_MASK_REMOVE || (mask & SNDRV_CTL_EVENT_MASK_ADD));
+}
+
+/* Follows the jacks until the card's controls change (true) or the card goes away (false). */
+static int wait_for_jacks(struct mixer *mixer, struct mic_jacks *jacks)
+{
+	struct ctl_event event;
+	while (mixer_wait_event(mixer, -1) > 0 && mixer_read_event(mixer, &event) == 0) {
+		if (is_controls_change(&event))
+			return 1;
+		follow_jacks(jacks);
+	}
+	return 0;
+}
+
+/* The controls of a codec driver that binds are made one at a time: wait until none has changed for 1 s. */
+static void wait_until_quiet(struct mixer *mixer)
+{
+	struct ctl_event event;
+	while (mixer_wait_event(mixer, 1000) > 0 && mixer_read_event(mixer, &event) == 0)
+		;
+}
+
+static int follow_mics(unsigned card)
+{
+	setvbuf(stdout, NULL, _IOLBF, 0);
+	for (;;) {
+		struct mic_jacks jacks;
+		int changed;
+		struct mixer *mixer = mixer_open(card);
+		if (!mixer)
+			return 1;
+		if (mixer_subscribe_events(mixer, 1) < 0 || !find_mic_jacks(mixer, &jacks)) {
+			mixer_close(mixer);
+			return 0;
+		}
+		select_at_start(&jacks);
+		changed = wait_for_jacks(mixer, &jacks);
+		if (changed)
+			wait_until_quiet(mixer);
+		mixer_close(mixer);
+		if (!changed)
+			return 0;
+	}
+}
+
 int main(int argc, char **argv)
 {
 	char name[64];
-	struct mixer *mixer = mixer_open(argc > 1 ? (unsigned)atoi(argv[1]) : 0);
+	struct mixer *mixer;
+	if (argc > 2 && !strcmp(argv[2], "mic"))
+		return follow_mics((unsigned)atoi(argv[1]));
+	mixer = mixer_open(argc > 1 ? (unsigned)atoi(argv[1]) : 0);
 	if (!mixer)
 		return fprintf(stderr, "pc-mixer: no mixer on card %s\n", argc > 1 ? argv[1] : "0"), 1;
 	if (argc > 2 && !strcmp(argv[2], "digital")) {

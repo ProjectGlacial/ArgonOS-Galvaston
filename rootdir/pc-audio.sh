@@ -457,9 +457,26 @@ apply_digital() {
     done
 }
 
+# A desktop codec that records from one jack at a time, picked by an "Input Source" enum (Rear Mic, Front Mic,
+# Line: a Realtek ALC897, #342), stayed on the rear microphone, and one in the front jack recorded silence.
+# "pc-mixer 0 mic" follows the microphone jacks and selects the one plugged in (pc-mixer.c); on a card without
+# that enum and jack controls it returns at once. It starts again with the levels (a codec driver that binds
+# late makes the controls again), and the script waits for it at the end: init kills what is left of a oneshot
+# service once its script exits.
+follow_mic_jacks() {
+    /vendor/bin/pc-mixer 0 mic 2>&1 | while read -r line; do log "microphone: $line"; done
+}
+
+start_mic_follower() {
+    [ -n "$mic_follower" ] && kill -0 "$mic_follower" 2>/dev/null && return
+    follow_mic_jacks &
+    mic_follower=$!
+}
+
 apply_levels() {
     log "card 0 is $(cat /proc/asound/card0/id): $(/vendor/bin/pc-mixer 0 2>&1 | tr '\n' ' ')"
     apply_digital
+    start_mic_follower
 }
 
 # The driver each HD Audio codec is bound to. A codec file shows up as soon as the codec answers, while its
