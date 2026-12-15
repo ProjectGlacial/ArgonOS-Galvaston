@@ -1177,6 +1177,9 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   needs; CameraX builds 720p and 1080p from it on a webcam that has those sizes. The webcam HAL also lists
   each frame rate as a fixed range (`patches/hardware/interfaces/0004`): CameraX apps such as Aperture only
   offer video at a fixed rate, and crashed in video mode without one (#72).
+  The HAL locks the frames it fills with `CPU_WRITE_OFTEN` only (`patches/hardware/interfaces/0017`): with the
+  consumer's `CPU_READ_OFTEN` in the lock, gralloc read every frame in through a GPU copy on AMD and copied it
+  back at unlock, 30 times a second (#351).
 - **Cameras behind an Intel IPU6** (Surface Pro 9, #130; in progress, not tested yet): [libcamera](https://libcamera.org/)
   (LGPL-2.1+, upstream v0.8.0 at `external/libcamera-upstream`; AOSP's `external/libcamera` is ChromeOS' older copy
   without the software ISP) is built by aospext with its simple pipeline, software ISP and Android camera HAL
@@ -2004,6 +2007,17 @@ still fine-tunes from there. Settings > Display > **Resolution** lists every res
 applies the pick with `DisplayManager.setUserPreferredDisplayMode`, kept across restarts. The row is hidden when the
 screen offers one resolution. Both act on the internal (default) display. Settings holds
 `MODIFY_USER_PREFERRED_DISPLAY_MODE` through its system uid.
+
+**Refresh rate follows the content on AMD panels.** `kernel/modules.options` loads amdgpu with `freesync_video=1`:
+a screen with a variable refresh range also lists the usual video rates under its top one (those of 24, 25, 30, 48,
+50, 60, 72, 96 and 120 Hz inside the range), made from the top mode with a longer vertical blank, and amdgpu switches between
+them without a modeset. `drm_hwcomposer` test-commits every mode of the built-in panel against the active one without
+allowing a modeset (`SetConfigGroupsForActiveConfig`), and the modes that pass share its config group, so
+SurfaceFlinger can lower the panel's refresh to the frame rate of what is on screen, a video for example. Without
+the option no mode passed, since amdgpu needs a full modeset for any other mode, and the ROG Flow Z13's panel
+stayed at 180 Hz (#351). There is no cap: Settings > Display > **Refresh rate** sets the minimum and peak rate to the
+pick, which still decides. External monitors get the extra rates in that list too, but their modes stay in groups of
+their own, so they never switch by themselves.
 
 ## To do
 
