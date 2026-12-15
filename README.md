@@ -971,6 +971,15 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   screen recording with the buffer's stride: diagonal streaks (#340). minigbm now hands a lock rows laid out with
   the buffer's pitch whenever Mesa's map has another (`minigbm: The map has a pitch of ... its rows are copied` in
   logcat, once per buffer), and the pixel stride gralloc gives out is that pitch too.
+- **ANGLE without Vulkan** (#229): ANGLE, Android's OpenGL ES on Vulkan, needs a GPU with Vulkan 1.1. On a GPU
+  without a Vulkan driver (GeForce before Turing, Intel HD 3000 and older) an app that asks for ANGLE (the
+  `com.android.graphics.driver.prefer_angle` manifest opt-in, honoured since `ro.vendor.api_level` is 202604, the
+  per-app ANGLE setting in Developer options, or `persist.graphics.egl=angle`) got `EGL_NOT_INITIALIZED` and closed
+  (Strike Ops on a GeForce GTS 450). `GraphicsEnvironment` in frameworks/base now gives such an app the native Mesa
+  driver when the device does not declare `android.hardware.vulkan.version` 1.1, which `pc-drivers.sh` takes away
+  at boot when `pc-vulkan-probe` finds no Vulkan GPU. Where Vulkan runs, ANGLE is chosen as before. Check: logcat
+  shows `GraphicsEnvironment: No Vulkan 1.1 driver for ANGLE, <package> uses the native GLES driver`, and no
+  `Unload system gl driver` for that app.
 - **Processor**: Android's x86_64 build needs SSSE3, SSE4.1, **SSE4.2** and **POPCNT** (Intel Core 1st
   generation or newer, AMD Bulldozer or Jaguar or newer). A Core 2 starts the kernel and then panics when
   `init` meets an unknown instruction (`Attempted to kill init! exitcode=0x00000004`).

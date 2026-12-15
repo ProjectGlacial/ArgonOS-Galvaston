@@ -90,7 +90,9 @@ done
 # (#1). Without a Vulkan GPU the features go away, and apps draw with OpenGL ES. The probe finds the GPU the
 # way the Vulkan HAL does, from the render nodes, and loads no Vulkan driver: one that did hung here waiting
 # for the allocator service, timed out, and every Intel, NVIDIA and Venus PC lost its Vulkan features (#378).
-# A timeout (124) says nothing about the GPU, so the features stay then.
+# A timeout (124) says nothing about the GPU, so the features stay then. GraphicsEnvironment
+# (frameworks/base) reads the same feature to keep ANGLE, which only runs on Vulkan, off for apps
+# that ask for it (#229).
 vulkan=$(/system/bin/timeout 10 /vendor/bin/pc-vulkan-probe)
 status=$?
 echo "pc-drivers: pc-vulkan-probe exit $status: $vulkan" > /dev/kmsg
