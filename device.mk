@@ -500,7 +500,7 @@ PRODUCT_PACKAGES += \
     PcNetwork
 
 # CapivaConnect (packages/apps/CapivaConnect): the phone link with the CapivaConnect phone app (KDE Connect
-# protocol), and the phone panel of the status bar. Off until switched on in Settings > Connected devices.
+# protocol), and the phone panel of the status bar. On by default for the person's user; switched off in Settings > Connected devices.
 PRODUCT_PACKAGES += \
     CapivaConnect
 
