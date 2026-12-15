@@ -187,6 +187,8 @@ modules, the firmware, Chromium and the a11y apps. Check each one inside the ima
   files back to upstream first, so the source stays at the tag and a rebuild starts clean.
 - **Config:** `kernel/fedora-7.2.config`, AOSP's `android-base.config`, `kernel/pc.config` and `kernel/config.d/*.config`,
   merged in that order.
+- **Security modules:** `CONFIG_LSM="landlock,selinux"` (#229), in the order of GKI's list. Landlock is what
+  Chromium's sandbox asks for; lockdown, yama, integrity, bpf and ipe are built but not started.
 - **Key:** modules are signed with your Secure Boot key. Make it once with `secureboot/make_keys.sh`, which writes to
   `$PC_SECUREBOOT_KEYS` (default `../keys`). The build stops without it.
 - **Command:** `device/pc/pc_x86_64/kernel/build_kernel.sh` from the top of the tree (`config` only writes the
@@ -1298,7 +1300,8 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
 - **Play Store and the headless system user**: the Play Store stays installed in user 0. The Play Store of the
   person's user starts its installs through a service of user 0's Play Store (`MultiUserCoordinatorService`);
   20261204-1506 took it out of user 0 (#123) and every install stayed pending (#138). `pc-headless-apps.sh`
-  (init.pc.rc, at boot) puts it back on installs where it is missing.
+  (init.pc.rc, at boot) puts it back on installs where it is missing; when the install is on a hard disk it
+  waits until someone has signed in, so user 0's package broadcasts do not compete with the login screen (#229).
 - **Mobile data and GPS** (`modem/`): the LTE/GNSS modem built into many business laptops (Dell DW5829e and
   DW5820e, Lenovo, HP and Foxconn T77W968 and the other Qualcomm X20/X55 modules, Sierra EM7xxx, Quectel EM12).
   One root daemon, `pc-modemd`, owns the modem, because two processes on `/dev/cdc-wdmN` would fight over MBIM
@@ -1805,6 +1808,18 @@ the same user, and every app is a user of its own, so each move failed (`libproc
 failed to write ...: Permission denied`, about 2000 times a boot on a Celeron N4100): apps stayed in the group
 they started in, and the background groups' limits (`blkio.bfq.weight 10` in `init.rc`) did not reach them.
 As in Android's kernel, a task with CAP_SYS_NICE (system_server) may now move any task.
+
+**Direct I/O on the loop devices** (#229, `initrd/pc_init.c`): pc-init attaches `system.img`, `data.img`, the
+add-ons, the live stick's `userdata.img` and an ISO kept as a file (Ventoy) with `LO_FLAGS_DIRECT_IO`, as apexd does for
+the APEXes. The loop device then reads the disk straight into the page cache of the file system inside it; before,
+every read went through a second page cache of the image file, with that file's own read-ahead on top. The kernel
+keeps direct I/O only when the loop device's block size is at least the alignment the image file needs, so pc-init
+sets it to that alignment: `statx(STATX_DIOALIGN)` where the file system reports it (ext4, f2fs), else the logical
+block size of the disk under it (512 bytes on most disks, 4096 on 4Kn ones). A file system without direct I/O (ISO
+9660: the live ISO's system on a DVD or a stick) keeps 512-byte blocks and the page cache, as before; so does an image
+that does not mount on the larger block size (pc-init tries again the old way). The kernel log says which one each
+loop device got (`pc-init: loop0: /mnt/src/lineage/system.img, direct I/O on, 512-byte blocks`), and
+`/sys/block/loop0/loop/dio` reads `1`.
 
 ## Bit-perfect USB audio
 

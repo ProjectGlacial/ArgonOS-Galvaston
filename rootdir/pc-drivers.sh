@@ -119,4 +119,10 @@ done
 for queue in /sys/block/sd*/queue; do
     [ "$(cat "$queue/rotational" 2>/dev/null)" = 1 ] && echo bfq > "$queue/scheduler"
 done
+# Their read-ahead stays the kernel's (#229): a spinning disk that reports no optimal I/O size
+# reads ahead twice its largest request (8 MB on a SATA disk, 2.5 MB on the system's loop device, which
+# takes the flag of the disk under it). Measured in a VM on a disk limited to 150 IOPS and 120 MB/s, with
+# direct I/O on loop0: a cold Settings start after dropping the page cache took 1.0-1.4 s and read 30 MB
+# with those values, 1.1-1.3 s and 28 MB with 512 KB, 1.2-2.0 s and 27 MB with 128 KB. A smaller value
+# saves little reading and costs time, so nothing is written here.
 exit 0
