@@ -1,5 +1,6 @@
-// Device power saving on battery: PCIe ASPM, USB autosuspend, SATA link power, HD Audio power save and
-// PCI runtime PM. On AC every knob goes back to the value it had before the HAL changed it.
+// Device power saving on battery: PCIe ASPM, USB autosuspend, SATA link power, HD Audio power save,
+// PCI runtime PM and amdgpu's panel power savings. On AC every knob goes back to the value it had
+// before the HAL changed it.
 #pragma once
 
 #include <map>
@@ -34,6 +35,7 @@ class DeviceTuning {
     static void addUsbKeyboard(std::vector<Knob>& knobs, const std::string& entry,
                                const std::vector<std::string>& entries);
     static void addSataHosts(std::vector<Knob>& knobs);
+    static void addPanels(std::vector<Knob>& knobs);
     void toBattery(const Knob& knob);
     void toAc(const Knob& knob);
 

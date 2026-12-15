@@ -16,6 +16,8 @@ namespace {
 constexpr char kPciDevices[] = "/sys/bus/pci/devices";
 constexpr char kUsbDevices[] = "/sys/bus/usb/devices";
 constexpr char kScsiHosts[] = "/sys/class/scsi_host";
+constexpr char kDrmClass[] = "/sys/class/drm";
+constexpr char kPanelPowerSavings[] = "3";
 
 // USB classes that stay awake: audio (headsets) clicks and drops the start of a sound; mass storage
 // (card readers, drives) rescans its partitions on resume (the Surface Pro 7's card reader did, #190);
@@ -110,6 +112,7 @@ std::vector<DeviceTuning::Knob> DeviceTuning::knobs() {
             {"/sys/module/snd_hda_intel/parameters/power_save_controller", {"Y"}, "N"},
     };
     addSataHosts(knobs);
+    addPanels(knobs);
     addPciDevices(knobs);
     addUsbDevices(knobs);
     return knobs;
@@ -123,6 +126,20 @@ void DeviceTuning::addSataHosts(std::vector<Knob>& knobs) {
     }
 }
 
+// amdgpu's adaptive backlight (ABM) on each built-in panel that offers it: the backlight goes down and
+// the picture's contrast up, which saves power on bright content. 0 is off; 4 is the strongest level and
+// shifts colors visibly. power-profiles-daemon and tuned's powersave profile take 3 on battery. The
+// kernel takes the level into the next commit that carries the connector (the screen going on, a mode
+// change); the write sends a drm "change" uevent, which the watchers ignore.
+void DeviceTuning::addPanels(std::vector<Knob>& knobs) {
+    for (const std::string& connector : listDir(kDrmClass)) {
+        if (connector.rfind("card", 0) != 0 || connector.find("-eDP-") == std::string::npos) continue;
+        const std::string path =
+                std::string(kDrmClass) + "/" + connector + "/amdgpu/panel_power_savings";
+        if (exists(path)) knobs.push_back({path, {kPanelPowerSavings}, "0"});
+    }
+}
+
 // PCI classes that keep running while the PC sleeps with S3 (pc-wakeup.sh selects it when the firmware
 // offers it): S3 needs no device in D3, and what sleeps at runtime only risks the wake path. The bridges
 // carry every device behind them, the power button's and keyboard's path included (a PC whose bridges
@@ -133,10 +150,18 @@ void DeviceTuning::addSataHosts(std::vector<Knob>& knobs) {
 static constexpr std::array<const char*, 4> kAwakePciClasses = {"0x06", "0x1180", "0x0c05", "0x0580"};
 // A USB controller that sleeps must still be able to wake the PC for the keyboard behind it.
 static constexpr char kUsbControllerClass[] = "0x0c03";
-// Storage controllers (SATA/AHCI 0x0106, NVMe 0x0108, RAID, SCSI) never sleep and never get ASPM: the
-// system image is mapped from the disk behind one, and a drive that leaves the bus mid-run kills init
-// with SIGBUS (the MacBook Air 7,2 with an Apple SSD, #184). A disk that sleeps is not worth that.
+// Storage controllers (SATA/AHCI 0x0106, NVMe 0x0108, RAID, SCSI) never sleep: the system image is
+// mapped from the disk behind one, and a drive that leaves the bus mid-run kills init with SIGBUS. A
+// disk that sleeps is not worth that. Their link keeps the ASPM states the policy gives it.
 static constexpr char kStorageControllerClass[] = "0x01";
+// The one SSD whose link did not come back from L1 on battery: the Samsung AHCI SSD of the MacBook Air
+// 7,2 (APPLE SSD SM0256, #184). It keeps L1 off on battery. Every other drive keeps L1, which an NVMe
+// link spends most of its time in (#351).
+static constexpr char kNoL1StorageId[] = "0x144d:0xa801";
+
+static std::string readPciId(const std::string& base) {
+    return readValue(base + "/vendor") + ":" + readValue(base + "/device");
+}
 
 static bool isSleepingWithS3() {
     return readValue("/sys/power/mem_sleep").find("[deep]") != std::string::npos;
@@ -159,7 +184,9 @@ void DeviceTuning::addPciDevices(std::vector<Knob>& knobs) {
         if (isSleepingWithS3() && isAwakePciClass(pciClass)) continue;
         if (pciClass.rfind(kStorageControllerClass, 0) == 0) {
             // Last in the list, so it wins over the global policy written first.
-            knobs.push_back({base + "/link/l1_aspm", {"0"}, "1"});
+            if (readPciId(base) == kNoL1StorageId) {
+                knobs.push_back({base + "/link/l1_aspm", {"0"}, "1"});
+            }
             continue;
         }
         knobs.push_back({base + "/power/control", {"auto"}, "on"});
