@@ -22,7 +22,7 @@
  * converter whose digital output stays disabled until the PCM's "IEC958 Playback Switch" is on: the HAL
  * opens the PCM and the frames advance, but the converter sends no audio to the display (on Linux alsactl
  * or the sound server turns the switch on). There is one switch for each display PCM, and every one goes on.
- * A Bay Trail or Cherry Trail SST card (#328) also gets the DSP's route switches and the levels of its ES8316 or NAU88L24.
+ * A Bay Trail or Cherry Trail SST card (#328) also gets the DSP's route switches and the levels of its ES8316, NAU88L24 or RT5640.
  * "pc-mixer CARD digital" sets only those switches, for the cards that have no analog output.
  */
 #include <stdio.h>
@@ -280,6 +280,30 @@ static const struct { const char *name; int value; } NAU8824_LEVELS[] = {
 	{ "Int Mic Switch", 1 }, { "Left ADC MIC Switch", 1 }, { "Right ADC MIC Switch", 1 },
 };
 
+/*
+ * The RT5640 of the Bay Trail boards (bytcr-rt5640, #350: an ASUS T100TA) starts with every DAC, speaker
+ * and headphone mixer switch off, so the DSP routes alone stay silent. DAC to the speaker and headphone
+ * mixers, IN1 internal mic to ADC1. alsa-ucm-conf codecs/rt5640 EnableSeq, Speaker, HeadPhones and
+ * IN1-InternalMic. Its loop runs after the ES8316 one, whose ADC Capture Volume of 192 is out of range here.
+ */
+static const struct { const char *name; int value; } RT5640_LEVELS[] = {
+	{ "DAC MIXL INF1 Switch", 1 }, { "DAC MIXR INF1 Switch", 1 },
+	{ "Stereo DAC MIXL DAC L1 Switch", 1 }, { "Stereo DAC MIXR DAC R1 Switch", 1 },
+	{ "Stereo DAC MIXL DAC L2 Switch", 1 }, { "Stereo DAC MIXR DAC R2 Switch", 1 },
+	{ "OUT MIXL DAC L1 Switch", 1 }, { "OUT MIXR DAC R1 Switch", 1 },
+	{ "SPK MIXL DAC L1 Switch", 1 }, { "SPK MIXR DAC R1 Switch", 1 },
+	{ "SPOL MIX SPKVOL L Switch", 1 }, { "SPOR MIX SPKVOL R Switch", 1 },
+	{ "Speaker Channel Switch", 1 }, { "Speaker L Playback Switch", 1 }, { "Speaker R Playback Switch", 1 },
+	{ "Speaker Playback Volume", 35 },
+	{ "HPO MIX HPVOL Switch", 1 }, { "HP Channel Switch", 1 },
+	{ "HP L Playback Switch", 1 }, { "HP R Playback Switch", 1 }, { "HP Playback Volume", 29 },
+	{ "DAC2 Playback Switch", 1 },
+	{ "Stereo ADC1 Mux", 1 /* ADC */ }, { "ADC Capture Switch", 1 }, { "ADC Capture Volume", 71 },
+	{ "ADC Boost Gain", 0 }, { "IN1 Boost", 8 }, { "IN2 Boost", 1 }, { "IN3 Boost", 8 },
+	{ "RECMIXL BST1 Switch", 1 }, { "RECMIXR BST1 Switch", 1 },
+	{ "Stereo ADC MIXL ADC1 Switch", 1 }, { "Stereo ADC MIXR ADC1 Switch", 1 },
+};
+
 static int has_sst(struct mixer *mixer)
 {
 	for (unsigned i = 0; i < mixer_get_num_ctls(mixer); i++) {
@@ -308,6 +332,9 @@ static void set_sst(struct mixer *mixer)
 		for (size_t j = 0; j < sizeof NAU8824_LEVELS / sizeof *NAU8824_LEVELS; j++)
 			if (!strcmp(name, NAU8824_LEVELS[j].name))
 				set_value(ctl, name, NAU8824_LEVELS[j].value);
+		for (size_t j = 0; j < sizeof RT5640_LEVELS / sizeof *RT5640_LEVELS; j++)
+			if (!strcmp(name, RT5640_LEVELS[j].name))
+				set_value(ctl, name, RT5640_LEVELS[j].value);
 	}
 }
 

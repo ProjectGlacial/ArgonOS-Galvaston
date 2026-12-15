@@ -722,7 +722,8 @@ selects the RT1316 amplifier's `RX Channel Select` as the UCM profile does: `L,R
 
 Bay Trail and Cherry Trail boards (the Atom's SST DSP, such as the Chuwi Hi12 with an ES8316, #328) have a mixer inside the DSP
 and the kernel leaves its routes off, so the HAL's PCM 0 failed with "no backend DAIs enabled" and nothing played. `pc-mixer`
-now turns on the DSP's media, `pcm0` and `codec_out0` routes and sets the levels of the ES8316, or of the NAU88L24 (`chtnau8824`, a Mobile Demand Flex10A, #294: speaker mixer, `Ext Spk Switch`, microphone), as the bytcr, bytcht-es8316 and chtnau8824 UCM
+now turns on the DSP's media, `pcm0` and `codec_out0` routes and sets the levels of the ES8316, or of the NAU88L24 (`chtnau8824`, a Mobile Demand Flex10A, #294: speaker mixer, `Ext Spk Switch`, microphone), or of the RT5640 (`bytcr-rt5640`,
+an ASUS T100TA, #350: DAC, speaker and headphone mixers, IN1 microphone), as the bytcr, bytcht-es8316, chtnau8824 and rt5640 UCM
 profiles do. It runs only on a card that has the DSP's `media0_in Gain 0 Switch`.
 
 The Lenovo Chromebook 500e Gen 3 (Google Boten, Jasper Lake, SOF with RT5682 and RT1015, #197) has no NHLT table either,
