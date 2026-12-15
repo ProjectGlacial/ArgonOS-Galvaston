@@ -1338,6 +1338,17 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   (1 when the primary display is a monitor, 0 when it is the PC's own panel): the display type is internal for the
   primary either way, so Settings lists the default display under External displays, and the window manager lets
   it rotate with the accelerometer, only when that property says it is a monitor (a Steam Deck's panel is not listed).
+  **Overlay planes** (`ro.vendor.hwc.use_overlay_planes=panel`, #351): the PC's own panel (eDP, LVDS, DSI) shows
+  layers on the display's overlay planes while it is the only display, so a full-screen video or game, the wallpaper
+  and the bars are scanned out as they are and the GPU draws again only the layers that change. Windows with shadows
+  or rounded corners, and the layers between them, are still drawn by the GPU into one layer (SurfaceFlinger asks for
+  that), and a layout the display refuses in its test commit falls back to the GPU for that frame. With a second
+  display every screen uses only the primary and cursor planes: amdgpu's overlay planes serve any screen from one
+  pool of display pipes, and on AMD Renoir the taskbar of a second monitor on an overlay plane vanished whenever that
+  screen stood still. When displays come or go, `drm_hwcomposer` asks every display to compose again, so the panel
+  gives its planes back before a new monitor turns on. A commit with layers on planes that fails makes the GPU compose
+  the whole next frame at once. A screen of another GPU than the renderer never uses overlay planes. `0` keeps the
+  primary and cursor planes everywhere, `1` (drm_hwcomposer's default) uses overlay planes on every display.
 - **Wake-ups**: `rootdir/pc-wakeup.sh` stops touchpads, touch screens, IIO sensors and the sensor hub behind them
   (light and proximity sensors woke a PC from S3 by themselves), USB devices that are not keyboards and wired network
   cards from waking a sleeping PC; a closed laptop wakes only from the power button or lid.
