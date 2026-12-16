@@ -2304,15 +2304,18 @@ flag, nothing changes.
 `google-apps`, added from System updates (Add-ons) like the Chrome add-on; the OTAs keep building both editions, so
 installs of the Google apps edition keep updating. `make_addon.py google-apps --from DIR --version V -o ZIP` makes it
 from the same reference folder as the Google apps edition (`GOOGLE_REF`, `~/android/gbos-ref`). It holds everything the
-Google apps edition has beyond microG except Chrome, so the microG ISO plus the add-on (plus the Chrome add-on) is the
-Google apps edition: the Google Play services APEX, the Services Framework, the Play Store, ConfigUpdater, the
-Googlebook's apps (Camera, Photos, Clock, Calendar, Calculator, Text, Viewer, TalkBack, Google's voice), the edition
-overlay config, and their permission files: the privileged allowlists (`privapp-permissions-google-p.xml`, `-se.xml`,
-the Clock's, without which a priv-app stops system_server at boot, the 20261209-1019 boot loop), split permissions,
-sysconfig, default permissions and preferred apps (`GOOGLE_APPS_DESTS`). It hides `GOOGLE_APPS_HIDDEN` with whiteouts:
-microG (same package names, so signature spoofing has nothing to spoof) and the open apps the Googlebook's replace
-(Aperture, Text, Calculator, Clock, Etar, Glimpse, PcViewer, BackTalk, eSpeak). Chrome and our Chromium's whiteout are
-the Chrome add-on's. The add-on carries `product/etc/pc-addons/google-apps/addon.json`: pc-installd and the System
+Google apps edition has beyond microG, so the microG ISO plus the add-on is the Google apps edition: Chrome and its
+library, the Google Play services APEX, the Services Framework, the Play Store, ConfigUpdater, the Googlebook's apps
+(Camera, Photos, Clock, Calendar, Calculator, Text, Viewer, TalkBack, Google's voice), the edition overlay config, and
+their permission files: the privileged allowlists (`privapp-permissions-google-p.xml`, `-se.xml`, the Clock's, without
+which a priv-app stops system_server at boot, the 20261209-1019 boot loop), split permissions, sysconfig, default
+permissions and preferred apps (`GOOGLE_APPS_DESTS`). It hides `GOOGLE_APPS_HIDDEN` with whiteouts: microG (same
+package names, so signature spoofing has nothing to spoof), our Chromium, and the open apps the Googlebook's replace
+(Aperture, Text, Calculator, Clock, Etar, Glimpse, PcViewer, BackTalk, eSpeak). Chrome also has its own add-on `chrome`,
+for microG users who want only the browser; the two never stack: pc-installd removes the `chrome` add-on in the same
+apply that installs `google-apps`, refuses `chrome` (`addon_included`) while `google-apps` is in, and the System updates
+list does not offer `chrome` then. Removing `google-apps` later takes Chrome with it and does not bring the `chrome`
+add-on back: it shows up in the list again as an add-on to add. The add-on carries `product/etc/pc-addons/google-apps/addon.json`: pc-installd and the System
 updates app read that folder first and tell the edition `microg`, so the install keeps getting the microG update
 (the Google apps stay at the add-on's version, updated by a newer add-on; the Play Store updates the rest).
 `/data` is not touched: the Google device ID (the GSF android_id in Google Play services' `gservices.db`) survives the
@@ -2326,7 +2329,7 @@ add-on hide microG. `addons/make_addon.py` makes them as zips:
 ```sh
 device/pc/pc_x86_64/addons/make_addon.py none -o no-google.zip                  # no Google services
 device/pc/pc_x86_64/addons/make_addon.py google --from DIR -o google-apps.zip   # Google's apps
-device/pc/pc_x86_64/addons/make_addon.py google-apps --from DIR --version 20261216 -o google-apps.zip   # everything of the Google apps edition but Chrome
+device/pc/pc_x86_64/addons/make_addon.py google-apps --from DIR --version 20261216 -o google-apps.zip   # everything of the Google apps edition, Chrome included
 ```
 
 Every edition declares `com.google.desktop.gms` (`rootdir/pc-desktop-gms.xml`), the feature a Googlebook declares
