@@ -7,6 +7,7 @@
 #include "ChargeLimit.h"
 #include "CpuTuning.h"
 #include "DeviceTuning.h"
+#include "FanControl.h"
 #include "FanCurve.h"
 #include "GpuCap.h"
 #include "PowerLimits.h"
@@ -40,10 +41,11 @@ constexpr char kBoostAcProp[] = "persist.sys.pc.power.pl2_ac";
 constexpr char kBoostBatteryProp[] = "persist.sys.pc.power.pl2_battery";
 
 // Every choice above: a change to any of them runs the Controller.
-constexpr std::array<const char*, 9> kSettingsProps = {
+constexpr std::array<const char*, 11> kSettingsProps = {
         kProfileProp,          kChargeLimitProp,  kTurboProp,
         kCStatesProp,          kFanCurveProp,     kSustainedAcProp,
         kSustainedBatteryProp, kBoostAcProp,      kBoostBatteryProp,
+        kFanModeProp,          kFanPointsProp,
 };
 
 // Set here (vendor policy: vendor_pc_power_prop), read by Settings.
@@ -119,6 +121,8 @@ class Controller {
     void endBoost();
     void updateGpuCap();
     void updateFanCurve(bool force);
+    void updateFans(bool devicesChanged);
+    void publishFanModes();
     void updatePowerLimits();
     void publishPowerLimits();
 
@@ -134,6 +138,7 @@ class Controller {
     std::string appliedTurbo_;
     std::optional<CStates> appliedCStates_;
     std::optional<FanCurve> appliedFanCurve_;
+    FanControl fans_;
     std::string appliedPowerLimits_;
     // Per limit: whether the firmware's value is still being read (the HAL has not written it).
     std::array<std::optional<bool>, 2> firmwareOpen_;
