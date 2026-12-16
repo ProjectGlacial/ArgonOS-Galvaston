@@ -646,6 +646,11 @@ as `dynamic_ssdtN.dat`) to `metadata/pc-logs/acpi/` at each start, named as `acp
 `/sys/firmware/acpi/tables`, and other tables are left out (MSDM holds a Windows key). A sleep that hangs is traced
 with the sleep trace (see "Sleep trace").
 
+i915 keeps what it captured at the last GPU hang in `/sys/class/drm/cardN/error` (the engine, and the process
+and pid behind the `GPU HANG` line of the kernel log). The kernel makes that file readable by root only, so `ueventd.rc`
+gives it to the group `system` (0440), and Diagnostics puts it in its zip as `gpu-error-cardN.txt` when it holds a
+capture (#387).
+
 A live ISO written as is (a raw copy, from a phone for example) is read-only, so it cannot hold its own
 logs. When `pc-init` cannot remount the stick read-write, it looks for **another removable disk** (USB stick or
 SD card, any disk other than the one holding the ISO) with a FAT32 or exFAT partition, waits up to 5 seconds for

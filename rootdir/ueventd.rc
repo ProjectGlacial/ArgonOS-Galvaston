@@ -17,6 +17,10 @@ modalias_handling enabled
 # Keyboard backlight of MacBooks (applesmc): system_server writes it when the keyboard backlight keys are pressed (#158).
 /sys/class/leds/smc::kbd_backlight    brightness    0664   system     system
 
+# i915's GPU error state (the process behind a GPU HANG): root-only from the kernel, and the Diagnostics app (user
+# system) copies it into the logs zip (#387).
+/sys/class/drm/card*      error         0440   root       system
+
 # WWAN modems' control channel (MBIM/QMI, /dev/cdc-wdmN), which pc-modemd (root) opens for mobile data and GPS.
 # Its class is usbmisc, and ueventd makes no node for a usb* class it is not told about (#94).
 subsystem usbmisc
