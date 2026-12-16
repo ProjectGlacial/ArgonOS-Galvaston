@@ -1,0 +1,4 @@
+# The output the user last chose for media (persist.sys.pc.audio.last_output), kept by the media route
+# provider in system_server and chosen again at boot or when the device is plugged in (#317).
+set_prop(system_server, pc_audio_settings_prop)
+get_prop(system_server, pc_audio_settings_prop)

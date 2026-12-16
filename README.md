@@ -1897,6 +1897,17 @@ that does not mount on the larger block size (pc-init tries again the old way). 
 loop device got (`pc-init: loop0: /mnt/src/lineage/system.img, direct I/O on, 512-byte blocks`), and
 `/sys/block/loop0/loop/dio` reads `1`.
 
+## Last audio output
+
+The output you pick for media (Settings output switcher, quick settings) is remembered across restarts (#317).
+`AudioManagerRouteController` (frameworks/base, `services/core/.../media/`) keeps the wired or USB device, by
+type and address, in `persist.sys.pc.audio.last_output` (`LastMediaOutput`), and when that device is connected,
+at boot (the device callback replays what is already there) or when it is plugged in again, it sets it as the
+media strategy's preferred device (`setPreferredDeviceForStrategy`), ahead of the other devices of the same
+batch, so a monitor's HDMI sound does not take its place. Picking Bluetooth clears it: the last connected
+device is the default route again. No setting: it follows the picks. A device that comes up later than the HDMI
+one in a separate callback still takes the output when it is added.
+
 ## Bit-perfect USB audio
 
 Music to a USB DAC can go out unchanged (#317): no AudioFlinger mixing, resampling or volume, at the rate, format
