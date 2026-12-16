@@ -2,12 +2,20 @@
 # change, so each one can be reverted on its own.
 
 # Compressed swap in RAM (fstab.zram.<mode>): lmkd keeps more apps cached before it has to kill one. zram0
-# exists from the start (built in). Settings > System > Memory (#326) sets persist.sys.pc.zram to auto
-# (unset too: half the RAM), 25, 50 or off, and it applies after a restart. It cannot run at late-fs: init
+# exists from the start (built in). Settings > System > Power > Memory (#326) sets persist.sys.pc.zram to auto
+# (unset too: half the RAM), 25, 50, off or custom (below), and it applies after a restart. It cannot run at late-fs: init
 # loads the persist properties inside post-fs-data, and this block runs after that one, still before any
 # app. "off" names no fstab, so swapon_all finds nothing to turn on.
 on post-fs-data
     swapon_all /vendor/etc/fstab.zram.${persist.sys.pc.zram:-auto}
+
+# "custom" (Settings > System > Power, #326): a size picked by the user, persist.sys.pc.zram_percent of the RAM
+# (Settings offers 10 to 100). There is no fstab.zram.custom, so the block above turns nothing on; this one
+# writes a one line fstab with that size to /data/vendor (made by init.rc earlier in post-fs-data) and turns it
+# on. fs_mgr takes 0 to 200%; anything else leaves zram off.
+on post-fs-data && property:persist.sys.pc.zram=custom
+    write /data/vendor/fstab.zram.custom "/dev/block/zram0 none swap defaults zramsize=${persist.sys.pc.zram_percent:-50}%"
+    swapon_all /data/vendor/fstab.zram.custom
 
 # No swap read-ahead, as in CachyOS: zram has no seek time, so reading 8 pages for every one needed only
 # takes memory.
