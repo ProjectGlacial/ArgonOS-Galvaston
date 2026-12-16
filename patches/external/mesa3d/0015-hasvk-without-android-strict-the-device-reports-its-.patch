@@ -1,0 +1,38 @@
+From 2ddabcaf41fd26e7ab3223ea955340b09fd10e11 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Wed, 16 Dec 2026 15:05:20 -0400
+Subject: [PATCH] hasvk: without android-strict the device reports its own
+ Vulkan version on Android (#378)
+
+ANV_API_VERSION exists only in the android-strict build, but the device
+version was chosen with DETECT_OS_ANDROID, so an Android build without
+android-strict did not compile. Pick it with ANDROID_STRICT, as the instance
+version beside it does.
+
+Change-Id: Id347000fb0a9f5f62f2c6ae36c83bf2c543629e0
+---
+ src/intel/vulkan_hasvk/anv_device.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/intel/vulkan_hasvk/anv_device.c b/src/intel/vulkan_hasvk/anv_device.c
+index b8f2e79..9b05317 100644
+--- a/src/intel/vulkan_hasvk/anv_device.c
++++ b/src/intel/vulkan_hasvk/anv_device.c
+@@ -976,12 +976,12 @@ get_properties(const struct anv_physical_device *pdevice,
+       isl_device_get_sample_counts(&pdevice->isl_dev);
+ 
+    *props = (struct vk_properties) {
+-#if DETECT_OS_ANDROID
++#ifdef ANDROID_STRICT
+       .apiVersion = ANV_API_VERSION,
+ #else
+       .apiVersion = (pdevice->use_softpin || pdevice->instance->report_vk_1_3) ?
+          ANV_API_VERSION_1_3 : ANV_API_VERSION_1_2,
+-#endif /* DETECT_OS_ANDROID */
++#endif /* ANDROID_STRICT */
+       .driverVersion = vk_get_driver_version(),
+       .vendorID = 0x8086,
+       .deviceID = pdevice->info.pci_device_id,
+-- 
+2.56.1
+
