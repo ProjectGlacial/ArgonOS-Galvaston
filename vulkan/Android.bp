@@ -17,12 +17,11 @@ cc_library_shared {
     ],
 }
 
-// Tells pc-drivers.sh whether the GPU runs Vulkan (see pc_vulkan_probe.c).
+// Tells pc-drivers.sh whether the GPU runs Vulkan, with the lookup vulkan.pc uses (see pc_vulkan_probe.c).
 cc_binary {
     name: "pc-vulkan-probe",
     vendor: true,
     srcs: ["pc_vulkan_probe.c"],
     cflags: ["-Wall", "-Wextra", "-Werror"],
-    header_libs: ["vulkan_headers"],
-    shared_libs: ["libvulkan"],
+    shared_libs: ["libdrm"],
 }

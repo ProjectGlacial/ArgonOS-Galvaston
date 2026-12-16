@@ -927,6 +927,18 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
 
 ## Hardware support
 
+- **Vulkan** (`vulkan/`): `vulkan.pc` loads the Mesa driver of the GPU it finds on the render nodes
+  (`vulkan_gpu.h`: the GPU on the laptop's panel first, then the last node; Intel by generation, NVIDIA by chipset,
+  virtio-gpu only when the host offers Venus, `driver_map.h`). At boot `pc-drivers.sh` runs `pc-vulkan-probe`, which
+  makes the same lookup without loading a Vulkan driver, and keeps the Vulkan features when it finds a GPU. With
+  none, `pc-no-vulkan.xml` is laid over them and apps draw with OpenGL ES. The version feature says 1.3: Mesa is built
+  without `android-strict` (`BoardConfig.mk`), so RADV, anv and NVK report 1.4 and hasvk 1.2 or 1.3, as on Linux. The probe used to
+  create a Vulkan instance, which hung at that point of the boot on anv, NVK and Venus (the driver waited for the
+  allocator service), so its timeout took the features away on those GPUs (#378); a timeout now keeps them. Check:
+  `dmesg | grep pc-vulkan-probe` shows `exit 0: /dev/dri/renderD128 i915 vulkan.intel.so`, and
+  `pm list features | grep vulkan` lists `android.hardware.vulkan.version` and `android.hardware.vulkan.level`.
+  Apps made for Vulkan 1.0 (Payback 3) crashed setting up their swapchain: Android's loader asked about the R8G8B8
+  format through a function a 1.0 instance does not have (frameworks/native, #378).
 - **NVIDIA** (nouveau, #257): Vulkan runs on NVK from Turing (RTX 20, GTX 16) on. `vulkan_pc.c` asks the render node
   for nouveau's chipset (`NOUVEAU_GETPARAM_CHIPSET_ID`, 0x160 and up); older GeForce cards (Tesla to Volta) keep
   nouveau's OpenGL and no Vulkan, so `pc-drivers.sh` takes the Vulkan features away there as before. Turing and
@@ -2172,7 +2184,7 @@ Not started, in rough order:
 | `initrd/` | `pc_init.c`, the initrd's `/init` |
 | `iso/` | `build_iso.py`: live ISO (BIOS and UEFI with Secure Boot); also builds the installed system's GRUB (`grubx64.efi`, and `grub-pc/` for BIOS) |
 | `secureboot/` | `make_keys.sh` (your key pair), `fetch_shim.sh` (Fedora's shim), `secureboot.py` (key and shim lookup, SBAT, layout), `sb_boot_test.py` (QEMU check) |
-| `vulkan/` | `vulkan.pc`: picks the Mesa Vulkan driver from the GPU's DRM driver (Intel: anv Gen9+, hasvk Gen7/8, none Gen6-; NVIDIA: NVK from Turing, none before) |
+| `vulkan/` | `vulkan.pc`: picks the Mesa Vulkan driver from the GPU's DRM driver (Intel: anv Gen9+, hasvk Gen7/8, none Gen6-; NVIDIA: NVK from Turing, none before; virtio-gpu: Venus when the host has it); `pc-vulkan-probe`: the same lookup, for the Vulkan features at boot |
 | `gbm_mesa_wrapper/` | builds minigbm's wrapper around Mesa's GBM |
 | `rootdir/` | `init.pc.rc`, `ueventd.rc`, fstab and the boot scripts (`pc-drivers`, `pc-gpu-power`, `pc-modprobe`, `pc-audio`, `pc-wakeup`, `pc-bootlog`) |
 | `terminal/` | KVM detection (`pc-hypervisor.sh`) and default permissions for the AVF terminal |

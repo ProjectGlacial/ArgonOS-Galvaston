@@ -1,44 +1,24 @@
 /*
- * pc-vulkan-probe: exits 0 when the Vulkan loader finds a GPU that runs Vulkan 1.1, what ANGLE and
- * Chromium ask for. pc-drivers.sh runs it at boot and takes the Vulkan features away without one.
+ * pc-vulkan-probe: exits 0 when a GPU has a Mesa Vulkan driver, 1 when none has. pc-drivers.sh runs it at
+ * boot, keeps the Vulkan features when one has and takes them away when none has. It finds the GPU exactly as
+ * vulkan.pc.so does (vulkan_gpu.h) and prints it: node, kernel driver and Vulkan driver, as in
+ * "/dev/dri/renderD128 i915 vulkan.intel_hasvk.so".
+ *
+ * It used to create a Vulkan instance. At post-fs that hung on anv, NVK and Venus: the driver asks gralloc for
+ * the allocator service, which is not running yet, the probe waited until its timeout, and every such PC lost
+ * its Vulkan features (#378).
  */
-#include <stdint.h>
+#include <stdio.h>
 
-#include <vulkan/vulkan.h>
-
-#define MAX_GPUS 8
-
-static int has_vulkan_gpu(VkInstance instance)
-{
-	VkPhysicalDevice gpus[MAX_GPUS];
-	uint32_t count = MAX_GPUS;
-	VkResult result = vkEnumeratePhysicalDevices(instance, &count, gpus);
-	if (result != VK_SUCCESS && result != VK_INCOMPLETE)
-		return 0;
-	for (uint32_t i = 0; i < count; i++) {
-		VkPhysicalDeviceProperties properties;
-		vkGetPhysicalDeviceProperties(gpus[i], &properties);
-		if (properties.apiVersion >= VK_API_VERSION_1_1)
-			return 1;
-	}
-	return 0;
-}
+#include "vulkan_gpu.h"
 
 int main(void)
 {
-	VkApplicationInfo app = {
-		.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
-		.pApplicationName = "pc-vulkan-probe",
-		.apiVersion = VK_API_VERSION_1_1,
-	};
-	VkInstanceCreateInfo info = {
-		.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
-		.pApplicationInfo = &app,
-	};
-	VkInstance instance;
-	if (vkCreateInstance(&info, NULL, &instance) != VK_SUCCESS)
+	struct vulkan_gpu gpu;
+	if (!find_vulkan_gpu(&gpu)) {
+		puts("no GPU with a Vulkan driver");
 		return 1;
-	int found = has_vulkan_gpu(instance);
-	vkDestroyInstance(instance, NULL);
-	return found ? 0 : 1;
+	}
+	printf("%s %s %s\n", gpu.node, gpu.kernel, gpu.driver);
+	return 0;
 }

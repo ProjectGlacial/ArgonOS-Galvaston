@@ -51,7 +51,10 @@ BOARD_MESA3D_AMD_USE_LLVM := false
 BOARD_MESA3D_GALLIUM_VA := enabled
 BOARD_MESA3D_VIDEO_CODECS := all
 BOARD_LIBVA_DIR := external/libva
+# android-strict=false: with it (Mesa's default) RADV and hasvk report Vulkan 1.1, anv 1.3 and the drivers hide every
+# extension outside Android's CTS list. Off, they report what they run (1.3 and up) and the version feature says 1.3 (#378).
 BOARD_MESA3D_MESON_ARGS := \
+    -Dandroid-strict=false \
     -Damd-use-llvm=false \
     -Dmesa-clc=system \
     -Dprecomp-compiler=system \
