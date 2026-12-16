@@ -71,8 +71,38 @@ A character device 0/0 in the overlay is an overlayfs whiteout: it hides the bas
 path (`make_update.py patch --remove system/product/app/Jelly`). The patches are lower layers, so a whiteout
 only hides what is below it.
 
-The installed flavor: `gapps` when the running system has the Play Store (`com.android.vending`), `microg`
-when it has microG's GmsCore without it, `none` otherwise. An update of another flavor is refused.
+The installed flavor: `microg` when the running system has the google-apps add-on's folder
+(`product/etc/pc-addons/google-apps`), `gapps` when it has the Play Store (`Phonesky`), `microg` when it has microG's
+GmsCore without it, `none` otherwise. An update of another flavor is refused, except the case below.
+
+## One update for every edition (from the release after 20261216-1540)
+
+There is one OTA, the microG edition. `updates.json` has it under `system`, which only updaters from 20261216-1540 on
+read:
+
+```json
+"system": {
+  "version": "20261217-1200", "build": "1797...", "url": "https://download.capivapp.com.br/OTA/...-microg.tar",
+  "size": 0, "sha256": "...",
+  "flavor": "microg",                       // the OTA's edition: installs of it take it alone
+  "requires": {"gapps": "google-apps"}      // another edition takes it only with this add-on
+},
+"addons": [{"name": "google-apps", "build": "1797...", "flavors": ["microg"], ...}]
+```
+
+The per-edition `updates` object stays frozen at 20261216-1540 (the cut-off): updaters before it read only that, update
+up to the cut-off, and continue from there with the new rule. No bridge package.
+
+A Google apps edition install is offered `system` only when the list has the `google-apps` add-on with the same
+`build`. The app checks that both files fit in its download folder, downloads the OTA and then the add-on, and sends
+both on one `APPLY_PACKAGE` (two descriptors). pc-installd accepts the microG update on a `gapps` system only then, after
+checking that the add-on's `addon.json` `build` is the manifest's `build` (`wrong_base`). The room checked is the
+update's plus the add-on image. The add-on is copied as `addons/<NN>-google-apps.img.tmp` (pc-init reads only `.img`)
+after the package; right after `system.new*` is staged it is renamed into place. A failure at any point removes the
+staged files and the copy, so the install keeps starting the old system unchanged. The new system's first start has the
+add-on, and from then on the install is `microg` with the add-on: the OTA alone, and add-on updates in Add-ons. When GRUB
+falls back to the previous system (the Google apps edition), the add-on is laid over it too; it hides only microG
+(absent there) and carries the same Google apps, so that system still starts.
 
 ## The install folder (`<partition>/<pc.src>/`)
 
@@ -127,7 +157,7 @@ line (`LocalSocket.setFileDescriptorsForSend`). Only on an installed system (not
 | Command | Fields | Reply |
 | --- | --- | --- |
 | `PACKAGE_INFO` (+fd) | | `OK type= version= name= description= flavor= build= current_build= current_flavor= kernel=0/1 initrd=0/1 system=0/1 overlay=0/1 bootloader=0/1 size=` |
-| `APPLY_PACKAGE` (+fd) | `locale=` | progress lines as `INSTALL` sends them, then `OK reboot=1` (+ `loaders=` when the package carried the `bootloader` member) |
+| `APPLY_PACKAGE` (+fd, +fd) | `locale=` | progress lines as `INSTALL` sends them, then `OK reboot=1` (+ `loaders=` when the package carried the `bootloader` member); the optional second descriptor, with an update, is the add-on zip that goes in with it (above) |
 | `PATCHES` | | one `PATCH name= version= description= kernel=0/1 initrd=0/1` line each, then `OK` |
 | `REMOVE_PATCH` | `name=` | `OK reboot=1` (restores `kernel.old`/`initrd.old.img` when that patch replaced them) |
 
