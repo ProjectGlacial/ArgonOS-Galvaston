@@ -1973,11 +1973,12 @@ in one. The top status bar goes away (its window has no top inset) and the taskb
 the 3 navigation buttons at the left end (Launcher3's `TaskbarNavLayoutter`) and, at the right end,
 SystemUI's desktop status bar contents: activity, media and keyboard language chips, notifications, clipboard, status icons
 and, last, the clock and date. That is a small SystemUI window at the bottom right, as tall as
-`taskbar_frame_height`, over the taskbar. The shade (notifications and quick settings) opens anchored at
-the bottom right, and the calendar and media popups open above the bar. Off, nothing changes.
+`taskbar_frame_height`, over the taskbar. The shade (notifications and quick settings) opens above its button,
+centered on it and kept on the screen, like the calendar and media popups (`PcSingleBar.findPanelAnchorPx`,
+#346), in the dock too. Off, nothing changes.
 
 In the Single bar the notifications bell and the status icons are one button (as in Windows 11): a click
-opens the quick settings with the notifications stacked above them in the same column at the bottom right, and a
+opens the quick settings with the notifications stacked above them in the same column above the status icons, and a
 click outside or on the button closes both. The bell's unread dot shows on that button. The two bars layout keeps
 the bell and the status icons apart.
 
@@ -2007,6 +2008,11 @@ Two more options sit next to it in Settings > System:
   desktop's maximize bounds (`DisplayLayout`) stop above the bar alone, and the taskbar reports the height without the gap
   to the apps (`PcBar.insetsReductionPx`), so a maximized window never leaves a gap or goes under the bar. The
   status window follows the same slide. SystemUI restarts on a change of either option.
+- **Opaque when a window is maximized** (`pc_bar_opaque_maximized`, 0 when unset, needs Transparency and blur, as
+  in dash-to-panel): while the focused window of a display is maximized (the same `pc_bar_attached` report, which
+  `PcBarAttachReporter` writes while this option or the one above is on, followed live), the frosted taskbar in any
+  layout and the two bars' top bar fade to their tone at full opacity (220 ms, Launcher3's `PcBar.animateOpacity`,
+  SystemUI's `rememberTopBarGlassColor`), and back when none is. The taskbar is made again on a change of the option.
 - **Clock before the network icon** (`pc_clock_before_status`, 0 when unset, Single bar and Classic layout): the
   clock moves to the left of the status icons, so the status area reads clipboard, clock, network, notifications bell.
   SystemUI follows it live (`PcBarSettings.clockBeforeStatus`). Settings > System > Taskbar > Status area.
@@ -2020,7 +2026,7 @@ Two more options sit next to it in Settings > System:
 - **Separate panels** (`pc_separate_shade`, 0 when unset, Single bar and Classic layout): the status icons open
   the quick settings panel and the bell opens the notifications panel, each alone and highlighting only its own
   button, instead of one column of both from either button (`PcMergedShadeStartable` and the stacking in
-  `OverlayShade` are off). Meant for small screens, where the combined column does not fit. SystemUI restarts on a
+  `OverlayShade` are off). Each panel opens above its own button. Meant for small screens, where the combined column does not fit. SystemUI restarts on a
   change, like it does for the layout. Settings > System > Taskbar.
 - **Media player on the bar** (`pc_media_chip`, 1 when unset): off hides the media chip and its popup.
 - **Auto hide the taskbar** (`pc_taskbar_autohide`) and **Auto hide the top bar** (`pc_top_bar_autohide`), each 0
@@ -2554,6 +2560,9 @@ apps are removed as before. The shortcut is listed in the shortcuts helper (Meta
 
 - **Win+V** opens or closes the clipboard history panel, like a click on the status bar's clipboard button (a PC
   key gesture, `KEY_GESTURE_TYPE_TOGGLE_CLIPBOARD_HISTORY`, handled by SystemUI's `ClipboardHistoryShortcut`, #347).
+  The panel is a window of PcClipboard's history service (an application overlay, under the bars), not an
+  activity: the window in front keeps the focus and its title bar stays active, as with the other bar popups. It
+  takes the keyboard only once clicked, and closes on a click outside, Esc, the button or Win+V (#346).
 - **Win+A** opens quick settings (#347). Both are listed in the shortcuts helper (Meta+/).
 - **Copilot key** (Meta+Shift+F23): opens the assistant, or the assistant choice in Settings when no assistant app is
   set (`PhoneWindowManager`, #347). It no longer turns the built-in touchpad off (`PcTouchpadToggleController`, #345).
