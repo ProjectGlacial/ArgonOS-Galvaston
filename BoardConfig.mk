@@ -32,14 +32,20 @@ DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE := device/pc/pc_x86_64/framework_comp
 BOARD_FLASH_BLOCK_SIZE := 512
 
 # Graphics: Mesa built from external/mesa3d by GloDroid's aospext (glodroid/aospext). radeonsi and RADV
-# compile every shader with ACO (no LLVM in the image); the Intel drivers precompile their OpenCL
-# shaders with the host's mesa_clc/vtn_bindgen2 (prebuilts/mesa-build-deps, see README).
+# compile every shader with ACO (LLVM serves only llvmpipe and Mesa's draw module); the Intel drivers
+# precompile their OpenCL shaders with the host's mesa_clc/vtn_bindgen2 (prebuilts/mesa-build-deps, see README).
 BOARD_BUILD_AOSPEXT_MESA3D := true
 BOARD_MESA3D_SRC_DIR := external/mesa3d
 # svga: VMware's and VirtualBox's SVGA (vmwgfx), with the VM's 3D acceleration on.
 # zink: OpenGL on Vulkan. Mesa's loader picks it on NVIDIA from Turing on; device.mk keeps nouveau's OpenGL
 # up to Ada (Lovelace), and Blackwell, which nouveau's OpenGL does not run, gets it on NVK.
-BOARD_MESA3D_GALLIUM_DRIVERS := radeonsi r600 iris crocus nouveau virgl svga softpipe zink
+# llvmpipe: the software renderer of a PC or VM without a 3D GPU (README, "Software graphics"). It compiles
+# shaders to native code with LLVM and draws on every CPU core; Mesa takes it before softpipe, which stays as
+# the fallback (setprop debug.mesa.gallium.driver softpipe, then restart the framework, picks it by name).
+BOARD_MESA3D_GALLIUM_DRIVERS := radeonsi r600 iris crocus nouveau virgl svga llvmpipe softpipe zink
+# LLVM for llvmpipe: the LLVM 16 that AOSP's SwiftShader builds for the device, linked into libgallium_dri.so.
+BOARD_MESA3D_LLVM_STATIC_LIBRARY := libLLVM16_swiftshader
+BOARD_MESA3D_LLVM_VERSION := 16.0.0
 # nouveau: NVK, for NVIDIA from Turing (RTX 20, GTX 16) on (vulkan/driver_map.h). Its compiler (NAK) and
 # image layout library (NIL) are Rust: the build host needs rustc 1.82+ with the x86_64-linux-android and
 # i686-linux-android targets, bindgen 0.71.1+ and cbindgen 0.25+ (README, "Mesa host tools").

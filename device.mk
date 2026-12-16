@@ -49,6 +49,11 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.egl=mesa \
     ro.opengles.version=196610
 
+# Without a 3D GPU every process that draws runs llvmpipe, which compiles shaders to code in memory and
+# executes it (execmem). Apps and zygote may already; this lets system_server do it too, and
+# sepolicy/private/surfaceflinger.te and bootanim.te let SurfaceFlinger and the boot animation (#358).
+PRODUCT_REQUIRES_INSECURE_EXECMEM_FOR_SWIFTSHADER := true
+
 # OpenGL on NVIDIA from Turing to Ada stays on nouveau's own driver: Mesa's loader would pick Zink on NVK
 # there, which no NVIDIA card has run on Android yet. Blackwell gets Zink anyway (nouveau's OpenGL stops at
 # Ada). Mesa reads NOUVEAU_USE_ZINK from debug.mesa.nouveau.use.zink, which apps can read; to try Zink:
