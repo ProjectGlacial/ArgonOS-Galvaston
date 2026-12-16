@@ -4,6 +4,9 @@ persist.sys.pc.power.charge_limit u:object_r:pc_power_settings_prop:s0 exact int
 persist.sys.pc.power.turbo u:object_r:pc_power_settings_prop:s0 exact bool
 persist.sys.pc.power.cstates u:object_r:pc_power_settings_prop:s0 exact enum all light shallow
 persist.sys.pc.power.fan_curve u:object_r:pc_power_settings_prop:s0 exact enum auto quiet cool
+# Fan speed (FanControl.cpp): the mode, and for custom the curve as "temperature:percent" points, "45:0,60:30,75:100".
+persist.sys.pc.power.fan_mode u:object_r:pc_power_settings_prop:s0 exact enum auto quiet balanced performance custom
+persist.sys.pc.power.fan_points u:object_r:pc_power_settings_prop:s0 exact string
 persist.sys.pc.power.pl1_ac u:object_r:pc_power_settings_prop:s0 exact int
 persist.sys.pc.power.pl1_battery u:object_r:pc_power_settings_prop:s0 exact int
 persist.sys.pc.power.pl2_ac u:object_r:pc_power_settings_prop:s0 exact int

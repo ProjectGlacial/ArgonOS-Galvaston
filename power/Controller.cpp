@@ -62,6 +62,7 @@ void Controller::update(bool devicesChanged) {
     updateMinFrequency();
     updateGpuCap();
     updateFanCurve(profileApplied || devicesChanged);
+    updateFans(devicesChanged);
     updatePowerLimits();
 }
 
@@ -80,6 +81,7 @@ void Controller::setLowPower(bool enabled) {
 void Controller::restore() {
     std::lock_guard<std::mutex> lock(mutex_);
     gpuCap_.restore();
+    fans_.restore();
     eppBoost_.set(std::nullopt);
     for (auto& [policy, knob] : minFrequencies_) knob.set(std::nullopt);
 }
@@ -107,6 +109,7 @@ std::string Controller::describe() {
             readValue("/sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference") + "\n";
     text += "min freq of policy0: " +
             readValue("/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq") + "\n";
+    text += fans_.describe();
     return text;
 }
 
@@ -276,12 +279,47 @@ void Controller::updateGpuCap() {
     setIfChanged(kGpuCapProp, state);
 }
 
+namespace {
+
+// The firmware-curve laptops (asus_custom_fan_curve, applesmc) know a quiet and a cool curve only:
+// the new modes map onto them. Balanced is the firmware's own.
+FanCurve fanCurveOfMode(FanMode mode) {
+    static const std::map<FanMode, FanCurve> curves = {
+            {FanMode::kQuiet, FanCurve::kQuiet},
+            {FanMode::kPerformance, FanCurve::kCool},
+    };
+    const auto found = curves.find(mode);
+    return found == curves.end() ? FanCurve::kAuto : found->second;
+}
+
+}  // namespace
+
 void Controller::updateFanCurve(bool force) {
-    const FanCurve target = parseFanCurve(GetProperty(kFanCurveProp, ""));
+    // fan_mode, when Settings has set it, replaces the older fan_curve choice.
+    const std::string mode = GetProperty(kFanModeProp, "");
+    const FanCurve target = mode.empty() ? parseFanCurve(GetProperty(kFanCurveProp, ""))
+                                         : fanCurveOfMode(parseFanMode(mode));
     const bool untouched = !appliedFanCurve_ && target == FanCurve::kAuto;
     if (untouched || (!force && appliedFanCurve_ == target)) return;
     applyFanCurve(target);
     appliedFanCurve_ = target;
+}
+
+void Controller::updateFans(bool devicesChanged) {
+    if (devicesChanged) fans_.refresh();
+    fans_.setMode(parseFanMode(GetProperty(kFanModeProp, "")),
+                  parseFanPoints(GetProperty(kFanPointsProp, "")));
+    publishFanModes();
+}
+
+// Everything our loop can do where it has fans; quiet and performance (the firmware's curves) where the
+// laptop only takes a curve; nothing otherwise. A property cannot be removed, so empty is set explicitly.
+void Controller::publishFanModes() {
+    const std::string kind = fans_.kind();
+    const char* modes = !kind.empty() ? "auto,quiet,balanced,performance,custom"
+                                       : hasFanCurves() ? "auto,quiet,performance" : "";
+    setIfChanged(kFanKindProp, kind);
+    setIfChanged(kFanModesProp, modes);
 }
 
 namespace {

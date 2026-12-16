@@ -24,6 +24,10 @@ allow hal_power_pc sysfs_batteryinfo:file w_file_perms;
 # on every start of the HAL (#230's logs); enforcing would read nothing and put them to sleep under S3.
 allow hal_power_pc sysfs_mem_sleep:file r_file_perms;
 
+# Fan control (FanControl.cpp): hwmon's pwmN, pwmN_enable and fanN_input sit under plain sysfs (covered
+# above); the temperatures come from the thermal zones as well.
+r_dir_file(hal_power_pc, sysfs_thermal)
+
 # Settings' choices in, what this PC can do out.
 get_prop(hal_power_pc, pc_power_settings_prop)
 # battery_tuned and the originals are read back after a restart.

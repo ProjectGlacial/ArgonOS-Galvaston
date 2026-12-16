@@ -22,6 +22,12 @@ vendor.pc.power.cstates u:object_r:vendor_pc_power_prop:s0 exact bool
 vendor.pc.power.fan_curve u:object_r:vendor_pc_power_prop:s0 exact bool
 # What each MacBook fan's minimum speed held before the HAL first raised it ("1299,1299").
 vendor.pc.power.fan_min_original u:object_r:vendor_pc_power_prop:s0 exact string
+# Fan speed control: the modes this PC offers, the kind of its fans ("pwm" or "levels"), the temperature, duty
+# and speed while a mode of ours runs, and the note that the fans are in manual (read back after a restart).
+vendor.pc.power.fan_modes u:object_r:vendor_pc_power_prop:s0 exact string
+vendor.pc.power.fan_kind u:object_r:vendor_pc_power_prop:s0 exact string
+vendor.pc.power.fan_status u:object_r:vendor_pc_power_prop:s0 exact string
+vendor.pc.power.fan_manual u:object_r:vendor_pc_power_prop:s0 exact bool
 vendor.pc.power.pl1 u:object_r:vendor_pc_power_prop:s0 exact string
 vendor.pc.power.pl2 u:object_r:vendor_pc_power_prop:s0 exact string
 vendor.pc.power.pl1_firmware u:object_r:vendor_pc_power_prop:s0 exact int

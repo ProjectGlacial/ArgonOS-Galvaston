@@ -29,7 +29,7 @@ an existing partition and booted through GRUB, in the spirit of Android-x86 and 
 | Surface | linux-surface kernel patches, touch screen and pen (iptsd), sensors, Type Cover keyboard, Pro 7 microphones |
 | Updates | **System updates** applies one-file updates and patches to an installed system ([docs/UPDATES.md](docs/UPDATES.md)) |
 | Boot log | `pc-bootlog`: the live log as a terminal instead of the boot animation; runs in QEMU/KVM. Logs of the last boots and kernel panics are kept in the install folder |
-| Power | our Power HAL (`power/`): profiles, boosts and ADPF hint sessions, device power saving on battery, charge limit, turbo, idle states, power limits (PL1/PL2), fan curves; touchpads and wired network cards do not wake the PC; lid and power button behaviors |
+| Power | our Power HAL (`power/`): profiles, boosts and ADPF hint sessions, device power saving on battery, charge limit, turbo, idle states, power limits (PL1/PL2), fan speed (curves, modes); touchpads and wired network cards do not wake the PC; lid and power button behaviors |
 
 ## Sources
 
@@ -1850,7 +1850,50 @@ IdeaPad's `conservation_mode` (about 60%).
 | Turbo | `persist.sys.pc.power.turbo` (`1`, `0`; unset leaves the firmware's) | `intel_pstate/no_turbo`, or `cpufreq/boost` (acpi-cpufreq, amd-pstate) |
 | Idle states | `persist.sys.pc.power.cstates` (`all`, `light`, `shallow`) | `cpuN/cpuidle/stateM/disable` for states whose exit latency is over 200 us (`light`) or 2 us (`shallow`) |
 | Power limits | `persist.sys.pc.power.pl1_ac`, `pl1_battery`, `pl2_ac`, `pl2_battery` (watts; `0` is the firmware's) | ASUS `asus-armoury` `ppt_pl1_spl` and `ppt_pl2_sppt`, else Intel RAPL's package `constraint_0` (long term) and `constraint_1` (short term); the value follows the power source |
-| Fan curve | `persist.sys.pc.power.fan_curve` (`auto`, `quiet`, `cool`) | `asus_custom_fan_curve`'s eight points per fan and `pwmN_enable` (`1` ours, `2` the firmware's), again after every profile change. On a MacBook (`applesmc`, #189) the SMC keeps running the fans and only holds them above `fanN_min`: `cool` raises that floor 30% of the way from the firmware's minimum to `fanN_max` (so the fans already turn at idle), `auto` and `quiet` put the firmware's minimum back. The minimum found before the first write is kept in `vendor.pc.power.fan_min_original`, as with the other saved knobs |
+| Fan curve (older choice) | `persist.sys.pc.power.fan_curve` (`auto`, `quiet`, `cool`), ignored once `fan_mode` is set (`quiet` maps to `quiet`, `performance` to `cool`, the rest to `auto`) | `asus_custom_fan_curve`'s eight points per fan and `pwmN_enable` (`1` ours, `2` the firmware's), again after every profile change. On a MacBook (`applesmc`, #189) the SMC keeps running the fans and only holds them above `fanN_min`: `cool` raises that floor 30% of the way from the firmware's minimum to `fanN_max` (so the fans already turn at idle), `auto` and `quiet` put the firmware's minimum back. The minimum found before the first write is kept in `vendor.pc.power.fan_min_original`, as with the other saved knobs |
+
+**Fan speed** (`power/FanControl.cpp`, #283). The firmware's own control is the default (`auto`, today's behaviour: nothing is
+written and the loop sleeps). Settings picks a mode with `persist.sys.pc.power.fan_mode` (`auto`, `quiet`, `balanced`,
+`performance`, `custom`); `custom` takes its curve from `persist.sys.pc.power.fan_points`, `"45:0,60:30,75:100"`
+(temperature in degrees Celsius, then duty in percent; 2 to 10 points, temperature strictly rising, duty never falling,
+20 to 110 degrees; anything else is `auto`). The presets are curves of the same kind:
+
+| Mode | Points (degrees:percent) |
+|---|---|
+| quiet | 45:0, 60:25, 70:45, 78:75, 84:100 |
+| balanced | 40:15, 55:30, 65:55, 75:80, 82:100 |
+| performance | 35:30, 50:50, 60:70, 70:90, 78:100 |
+
+Every 2 seconds the loop reads the hottest of the CPU package sensors (`coretemp` Package id, `k10temp`/`zenpower` Tctl or
+Tdie) and the thermal zones (Wi-Fi, battery and NVMe zones left out), reads the curve linearly between points, and writes
+`pwmN_enable` = 1 and `pwmN` (0 to 255) of every fan of an allowed driver. The curve is read at a temperature that follows a
+rise at once and a fall only after 3 degrees (no hunting around a point). Safety, none of it optional:
+
+- A floor under every curve: 20% from 55 degrees, 40% from 65, 70% from 75. No fan stops on a hot CPU, whatever the curve says.
+- From 85 degrees the firmware gets the fans back (`pwmN_enable` = 2) until the temperature is 75 or less.
+- Three failed temperature readings in a row (a sensor went away) give the fans back to the firmware.
+- The service stopping (SIGTERM from init) gives them back. A crash leaves them in manual only until init restarts the HAL:
+  `vendor.pc.power.fan_manual` = 1 tells the new run to give them back first. A driver with no automatic setting gets
+  `pwmN_enable` = 0, full speed.
+- Resume: the loop writes the enable file again on every tick, so a firmware that reset it is overridden.
+- A driver that refuses manual control drops the mode to `auto`; a file the driver shows read only is not offered.
+
+| Driver (hwmon name) | What it allows | Here |
+|---|---|---|
+| `thinkpad` (thinkpad_acpi) | 8 levels through `pwm1`/`pwm1_enable`, only with the module's `fan_control=1` (without it the files are read only) | levels, full modes |
+| `dell_smm` (dell-smm-hwmon) | 3 steps (off, low, high) through `pwmN` | levels, full modes |
+| `steamdeck*` (steamdeck-hwmon) | `pwm1` and `pwm1_enable`; the Deck's driver is not in this kernel tree, see below | pwm, full modes once the driver is in |
+| `it87`, `it8*`, `nct6*`, `f71*` | full PWM per channel (desktop boards: every channel with a fan and a writable enable file follows the CPU curve) | pwm, full modes |
+| `asus` (asus-wmi hwmon) | `pwm1` and `pwm1_enable` where the model has them | pwm, full modes |
+| `asus_custom_fan_curve` | the firmware takes eight points per fan | `FanCurve.cpp`: quiet, performance |
+| `applesmc` | the SMC runs the fans and holds them above `fanN_min`; `fanN_manual` would switch its protection off | `FanCurve.cpp`: quiet, performance (floor), no manual |
+| `amdgpu`, `nouveau`, `nvidia` fans | follow the GPU's temperature, not the CPU's | never touched |
+
+`asus-wmi`'s fan boost mode (`throttle_thermal_policy`) is the platform profile and comes with the power profiles. Where the
+HAL has a fan of its own, Settings offers all five modes (`vendor.pc.power.fan_modes`, `vendor.pc.power.fan_kind` is `pwm` or
+`levels`); on a laptop with only a firmware curve, `auto,quiet,performance`; otherwise the property is empty and Settings
+shows nothing. `vendor.pc.power.fan_status` (`temp=62 percent=40 rpm=3100`) is set while a mode of ours runs.
+`dumpsys android.hardware.power.IPower/default` lists the fans found.
 
 Properties the HAL sets for Settings: `vendor.pc.power.turbo`, `.cstates`, `.fan_curve` (`1` when the
 control exists), `vendor.pc.power.pl1` and `.pl2` (`min,max` in watts), `.pl1_firmware` and
@@ -2216,7 +2259,6 @@ Not started, in rough order:
 - **Battery temperature and cycle count** in the health HAL (`health/`), for batteries that report them in
   other files.
 - **Panel self refresh state**: i915 reports it only in debugfs, which apps cannot read.
-- **Custom fan curves point by point** (today: the firmware's, quiet or cool).
 - **Sound from Steam games** in PcWayland (see its README).
 
 ## Tree
