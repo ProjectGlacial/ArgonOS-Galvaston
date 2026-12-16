@@ -1460,6 +1460,10 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   apart) instead of resuming the PC from S3 a few seconds after it slept (#323). Alarm clocks and the rate
   limited allow-while-idle alarms still wake it. A sleep after the screen timeout keeps the normal doze, and
   turning the screen on leaves deep doze as usual (after unlocking when the lock screen shows).
+  Android suspends only once every display is off. A private virtual display an app keeps in the background (the Tencent
+  app store's 1x1 `install_display_yyb`) is never blank and never got a state, so it counted as on and the PC stayed
+  awake with the lid closed, notification sounds included, until the app let it go: our `frameworks/base`
+  `DisplayManagerService` leaves never-blank displays out of that count (#351).
   The Wacom touch screen of the Lenovo IdeaPad Flex 5 14ARE05 (056A:5218) is reset on resume, since it answered
   all ones after S3 and touch stayed dead until the next resume (`kernel/patches/0017-*`, #136).
   A touch screen contact that never gets its release (the same screen, #136) no longer kills touch until the
