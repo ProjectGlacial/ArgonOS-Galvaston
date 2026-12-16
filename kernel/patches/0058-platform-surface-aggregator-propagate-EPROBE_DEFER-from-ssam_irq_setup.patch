@@ -1,0 +1,83 @@
+Backport for issue #391 (Surface Pro 6: no battery on most boots). By Wu Enqiang, posted to
+platform-driver-x86 and carried by linux-surface in patches/7.3/0007-surface-sam.patch (our fork,
+external/linux-surface); the 7.2 patch sets we build from do not have it. Unchanged below this header.
+Drop it once the kernel or the linux-surface 7.2 set has it.
+
+On the Surface Pro 6, \_SB._SSH (MSHW0084) declares its wakeup interrupt only as a GpioInt on
+\_SB.PCI0.GPI0 (INT344B, pinctrl-sunrisepoint, a module), with no Interrupt() resource. ueventd
+loaded surface_aggregator.ko about 0.2 s before pinctrl-sunrisepoint.ko on every logged boot:
+
+  surface_serial_hub serial0-0: SAM firmware version: 241.304.139
+  surface_serial_hub serial0-0: error -EINVAL: failed to setup IRQ
+  surface_serial_hub serial0-0: probe with driver surface_serial_hub failed with error -22
+
+gpiod_get() returned -EPROBE_DEFER (gpiolib-acpi-core.c acpi_get_gpiod(), no gpio_device yet), the
+fallback fwnode_irq_get() found no IRQ resource in _CRS and returned acpi_irq_parse_one()'s -EINVAL,
+and the probe was never retried. Without the controller, SAN (MSHW0091, _DEP on _SSH) and the battery
+behind it never come up, and Android sees only ADP1.
+
+From b2584e775e7c2090586fb82d7023a2075989a989 Mon Sep 17 00:00:00 2001
+From: Wu Enqiang <janussss@163.com>
+Date: Sat, 24 Oct 2026 13:49:21 +0800
+Subject: [PATCH] surface: aggregator: propagate -EPROBE_DEFER from
+ ssam_irq_setup()
+
+gpiod_get() can fail with -EPROBE_DEFER when the GPIO controller
+providing the "ssam_wakeup-int" GPIO has not been probed yet. The
+current error path falls back to fwnode_irq_get(), which returns
+-EINVAL because this device only declares GPIO resources. The probe
+then fails hard and is never retried.
+
+This has been reported across various Surface devices since v6.12,
+including the Pro 6 and Pro 9 that were used to reproduce it. With
+the SSAM controller down, dependent ACPI devices, e.g. the battery
+with its _DEP on the SAN node, are never enumerated and battery
+status is missing.
+
+Use gpiod_get_optional() and propagate errors to the caller so that
+probing is deferred until the GPIO controller becomes available. Only
+when no wakeup GPIO is described at all, fall back to fwnode_irq_get().
+
+Fixes: b27622f13172 ("platform/surface: Add OF support")
+Reported-by: Chris Simpson <chris@nilk.net>
+Link: https://lore.kernel.org/platform-driver-x86/d0bb21cc-6d3c-4526-8204-2511da51a6ac@nilk.net
+Link: https://github.com/linux-surface/linux-surface/issues/2219
+Tested-by: Chris Simpson <chris@nilk.net>
+Tested-by: Wu Enqiang <janussss@163.com>
+Cc: stable@vger.kernel.org
+Signed-off-by: Wu Enqiang <janussss@163.com>
+Patchset: surface-sam
+---
+ drivers/platform/surface/aggregator/controller.c | 16 ++++++++++++----
+ 1 file changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/platform/surface/aggregator/controller.c b/drivers/platform/surface/aggregator/controller.c
+index 6a8430cb9..8846d22c6 100644
+--- a/drivers/platform/surface/aggregator/controller.c
++++ b/drivers/platform/surface/aggregator/controller.c
+@@ -2753,12 +2753,20 @@ int ssam_irq_setup(struct ssam_controller *ctrl)
+ 	 */
+ 	const int irqf = IRQF_ONESHOT | IRQF_TRIGGER_RISING | IRQF_NO_AUTOEN;
+ 
+-	gpiod = gpiod_get(dev, "ssam_wakeup-int", GPIOD_ASIS);
+-	if (IS_ERR(gpiod)) {
+-		irq = fwnode_irq_get(dev_fwnode(dev), 0);
+-	} else {
++	/*
++	 * Only fall back to the fwnode IRQ if no wakeup GPIO is described
++	 * at all. Any other error, in particular -EPROBE_DEFER while the
++	 * GPIO controller has not been registered yet, must reach the probe.
++	 */
++	gpiod = gpiod_get_optional(dev, "ssam_wakeup-int", GPIOD_ASIS);
++	if (IS_ERR(gpiod))
++		return PTR_ERR(gpiod);
++
++	if (gpiod) {
+ 		irq = gpiod_to_irq(gpiod);
+ 		gpiod_put(gpiod);
++	} else {
++		irq = fwnode_irq_get(dev_fwnode(dev), 0);
+ 	}
+ 
+ 	if (irq < 0)
+-- 

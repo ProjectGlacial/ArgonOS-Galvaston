@@ -1668,6 +1668,11 @@ Notes:
   light on 20261203-0803.
 - **Surface Pro 5**: touch works, but light touches open the search; the pen was not tested. Wi-Fi turns itself
   off on 20261128-1800, also with a USB adapter. The Type Cover types; dragging with its touchpad does not work.
+- **Surface Pro 6**: on 20261215-1639 the battery showed on one boot only (#391). The Surface Aggregator's wakeup
+  interrupt is a GpioInt on the Sunrisepoint GPIO controller (`INT344B`, `pinctrl-sunrisepoint`, a module), and
+  ueventd loaded `surface_aggregator` before it: the probe failed with `failed to setup IRQ` (-EINVAL) instead of
+  waiting, and the battery behind the aggregator never appeared. `kernel/patches/0058` (the linux-surface fix,
+  sent upstream by its author) makes the probe wait for the GPIO controller. Not tested on the tablet yet.
 - **Surface Pro 7**: final state on 20261130-0804 (#199, the reporter no longer has the PC; its display had been replaced, which
   likely explains the ghost contacts in one sensor column). Touch keeps working after a suspend (#28), the built-in microphones record
   with SOF (`Dmic0 Capture Switch` on, #29), the Type Cover counts as a keyboard and the on-screen keyboard no longer crashes apps (#30),
@@ -1686,7 +1691,7 @@ Notes:
   a USB-C dock monitor, Wi-Fi 6 (AX211), Bluetooth, sound and microphones (ALC274), YouTube, the Signature Keyboard and touchpad,
   sensors with auto-rotate (#128), s2idle with the ithc inputs excluded (#129) and the pen (pressure, eraser, priority over touch) work. Once, on
   the first boot of 20261204-1506, `surface_serial_hub` failed with `failed to setup IRQ` and the keyboard, touchpad and battery were
-  missing until a rebind (not seen again). With iptsd's defaults the finger dropped out every few mm; the reporter's config is now the
+  missing until a rebind (not seen again). It was the same race as on the Surface Pro 6, fixed by `kernel/patches/0058`. With iptsd's defaults the finger dropped out every few mm; the reporter's config is now the
   `surface-pro-9.conf` preset (`045E:0C52`, not tested yet). Camera, open: the rear OV13858 delivers real frames, the front OV5693
   streamed with a "Frame sync error" on every frame and no frame at all with a continuous clock, the IR camera (SMO55F0) has ST's driver now (see below, not tested in a build yet), and there is no camera HAL for the IPU6 (#19,
   #130). Battery health, temperature and a charge limit are not reported. `Nl80211Native` lists no 6 GHz channels (not tested further).
