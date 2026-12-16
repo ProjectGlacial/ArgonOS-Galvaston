@@ -11,6 +11,11 @@ system has at a path. The public build has microG; both add-ons hide it:
                                                   Google image (yours: Google's apps may not be
                                                   redistributed)
   make_addon.py none -o none.zip                  no Google services at all
+  make_addon.py google-apps --from DIR --version V -o google-apps.zip
+                                                  the add-on every ISO's owner can add on top of the microG
+                                                  edition: Google Play services, Services Framework, Play
+                                                  Store and ConfigUpdater with their permission files, and
+                                                  nothing else (see google_apps_entries)
 
 The zip holds addon.img and addon.json (what the installer shows and checks).
 """
@@ -164,7 +169,37 @@ GOOGLE_FILES = [
 # apps the Googlebook's replace.
 GAPPS_HIDDEN = MICROG_PATHS + CHROMIUM_PATHS + A11Y_PATHS + [path for app in GOOGLEBOOK_APPS.values() for path in app["hidden"]]
 
-TITLES = {"google": "Google apps", "none": "No Google services"}
+TITLES = {"google": "Google apps", "none": "No Google services", "google-apps": "Google apps"}
+
+# The add-on "google-apps" (the Google services on top of the microG edition, the way the Chrome add-on is added):
+# only what makes Google Play services, the Play Store and the Services Framework run, and the permission files
+# that let them (the privileged allowlists, split permissions, sysconfig, default permissions). The Googlebook's own
+# apps (Camera, Photos, Clock...), Chrome, TalkBack and the edition overlay stay out: they are not services, and
+# Chrome has its own add-on. It hides MICROG_PATHS, the same package names. Destinations (GOOGLE_FILES' second
+# column) so the source paths stay in one list.
+GOOGLE_APPS_DESTS = {
+    "system/product/apex/com.google.android.gmssystem.apex",
+    "system/system_ext/priv-app/GoogleServicesFramework/GoogleServicesFramework.apk",
+    "system/product/priv-app/Phonesky/Phonesky.apk",
+    "system/product/priv-app/ConfigUpdater/ConfigUpdater.apk",
+    "system/product/etc/permissions/privapp-permissions-google-p.xml",
+    "system/product/etc/permissions/split-permissions-google.xml",
+    "system/system_ext/etc/permissions/privapp-permissions-google-se.xml",
+    "system/product/etc/sysconfig/google.xml",
+    "system/product/etc/sysconfig/google-hiddenapi-package-whitelist.xml",
+    "system/product/etc/sysconfig/allowed_apex_com.google.android.gmssystem.xml",
+    "system/product/etc/default-permissions/default-permissions-google.xml",
+}
+
+# The installer and the System updates app tell the edition by folders (pc-installd source.c FLAVOR_MARKS): with the
+# Google apps over it the system is still the microG edition, so it keeps getting the microG update. This folder
+# marks that, and holds the manifest for anyone who looks.
+GOOGLE_APPS_MARK = "system/product/etc/pc-addons/google-apps/addon.json"
+
+GOOGLE_APPS_DESCRIPTION = {
+    "en": "Google Play services and the Play Store. Replaces microG. Restart to finish.",
+    "pt": "Serviços do Google Play e a Play Store. Substitui o microG. Reinicie para concluir.",
+}
 
 
 def none_entries():
@@ -183,14 +218,34 @@ def google_entries(reference):
     return sources, list(GAPPS_HIDDEN)
 
 
-def addon_manifest(name):
-    return {"format": FORMAT, "name": name, "title": TITLES[name], "android": ANDROID, "arch": ARCH}
+def google_apps_entries(reference):
+    """(files to add, paths to hide) of the google-apps add-on: the services of GOOGLE_FILES, taken from reference.
+    Only these files are needed in reference; the Googlebook's other apps may be missing."""
+    services = [(Path(reference) / source, dest) for source, dest in GOOGLE_FILES if dest in GOOGLE_APPS_DESTS]
+    if len(services) != len(GOOGLE_APPS_DESTS):
+        raise LookupError("GOOGLE_APPS_DESTS names a file GOOGLE_FILES does not have")
+    missing = [path for path, _ in services if not path.is_file()]
+    if missing:
+        raise FileNotFoundError(missing[0])
+    return services, list(MICROG_PATHS)
 
 
-def _stage(staging, files, hidden):
+def addon_manifest(name, version=None):
+    manifest = {"format": FORMAT, "name": name, "title": TITLES[name], "android": ANDROID, "arch": ARCH}
+    if name == "google-apps":
+        manifest["description"] = GOOGLE_APPS_DESCRIPTION
+    if version:
+        manifest["version"] = version
+    return manifest
+
+
+def _stage(staging, files, hidden, texts=()):
     for source, dest in files:
         (staging / dest).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, staging / dest)
+    for dest, text in texts:
+        (staging / dest).parent.mkdir(parents=True, exist_ok=True)
+        (staging / dest).write_text(text)
     for path in hidden:
         (staging / path).parent.mkdir(parents=True, exist_ok=True)
 
@@ -209,13 +264,13 @@ def _debugfs_commands(staging, hidden):
     return commands
 
 
-def build_image(image, files, hidden):
-    """An ext4 image with files (source, path) and whiteouts at the hidden paths."""
+def build_image(image, files, hidden, texts=()):
+    """An ext4 image with files (source, path), text files (path, content) and whiteouts at the hidden paths."""
     image = Path(image)
     with tempfile.TemporaryDirectory() as tmp:
         staging = Path(tmp) / "root"
         staging.mkdir()
-        _stage(staging, files, hidden)
+        _stage(staging, files, hidden, texts)
         payload = sum(f.stat().st_size for f in staging.rglob("*") if f.is_file())
         size_kb = payload * 11 // 10 // 1024 + 16 * 1024
         image.unlink(missing_ok=True)
@@ -234,20 +289,29 @@ def write_zip(out, image, manifest):
         z.writestr("addon.json", json.dumps(manifest, indent=2) + "\n")
 
 
+ENTRIES = {"google": google_entries, "google-apps": google_apps_entries, "none": lambda _reference: none_entries()}
+ENTRIES_NEEDING_REFERENCE = ("google", "google-apps")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name", choices=sorted(TITLES))
     ap.add_argument("--from", dest="reference", type=Path,
                     help="product/ and system_ext/ of a Google image (google only)")
+    ap.add_argument("--version", help="the add-on's version, what the System updates app compares (google-apps)")
     ap.add_argument("-o", "--out", type=Path, required=True)
     a = ap.parse_args()
-    if a.name == "google" and not a.reference:
-        ap.error("google needs --from")
-    files, hidden = google_entries(a.reference) if a.name == "google" else none_entries()
+    if a.name in ENTRIES_NEEDING_REFERENCE and not a.reference:
+        ap.error(f"{a.name} needs --from")
+    if a.name == "google-apps" and not a.version:
+        ap.error("google-apps needs --version")
+    files, hidden = ENTRIES[a.name](a.reference)
+    manifest = addon_manifest(a.name, a.version)
+    texts = [(GOOGLE_APPS_MARK, json.dumps(manifest, indent=2) + "\n")] if a.name == "google-apps" else []
     with tempfile.TemporaryDirectory() as tmp:
         image = Path(tmp) / "addon.img"
-        build_image(image, files, hidden)
-        write_zip(a.out, image, addon_manifest(a.name))
+        build_image(image, files, hidden, texts)
+        write_zip(a.out, image, manifest)
     print(f"{a.out}: {a.out.stat().st_size // (1024 * 1024)} MiB")
 
 

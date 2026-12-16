@@ -2300,6 +2300,22 @@ adds Google's services, Play Store and the rest when the build runs with `WITH_G
 `lineage_pc_x86_64.mk` then skips microG, as the package names are the same. Without the folder or the
 flag, nothing changes.
 
+**Google apps as an add-on (no Google apps ISO).** Every ISO is the microG edition. The Google services are an add-on,
+`google-apps`, added from System updates (Add-ons) like the Chrome add-on; the OTAs keep building both editions, so
+installs of the Google apps edition keep updating. `make_addon.py google-apps --from DIR --version V -o ZIP` makes it
+from the same reference folder as the Google apps edition (`GOOGLE_REF`, `~/android/gbos-ref`). It holds the Google
+Play services APEX, the Services Framework, the Play Store, ConfigUpdater and their permission files: the privileged
+allowlists (`privapp-permissions-google-p.xml`, `-se.xml`, without which a priv-app stops system_server at boot, the
+20261209-1019 boot loop), split permissions, sysconfig and default permissions. It hides `MICROG_PATHS` with whiteouts
+(microG uses the same package names), so signature spoofing has nothing to spoof: Google's own services run under
+their own signature. The Googlebook's other apps (Camera, Photos, Clock, TalkBack...) and Chrome stay out of it; Chrome
+has its own add-on. The add-on carries `product/etc/pc-addons/google-apps/addon.json`: pc-installd and the System
+updates app read that folder first and tell the edition `microg`, so the install keeps getting the microG update
+(the Google apps stay at the add-on's version, updated by a newer add-on; the Play Store updates the rest).
+`/data` is not touched: the Google device ID (the GSF android_id in Google Play services' `gservices.db`) survives the
+add-on's updates, OTAs and a restart. The add-on is refused on an install that already is the Google apps edition.
+`GAPPS_HIDDEN` and `GOOGLE_FILES` still make the Google apps OTA.
+
 Other choices are add-ons: ext4 images in the install folder's `addons/`, laid over the system by
 `pc-init` with overlayfs (in name order; an update replaces the system and keeps them). Whiteouts in an
 add-on hide microG. `addons/make_addon.py` makes them as zips:
@@ -2307,6 +2323,7 @@ add-on hide microG. `addons/make_addon.py` makes them as zips:
 ```sh
 device/pc/pc_x86_64/addons/make_addon.py none -o no-google.zip                  # no Google services
 device/pc/pc_x86_64/addons/make_addon.py google --from DIR -o google-apps.zip   # Google's apps
+device/pc/pc_x86_64/addons/make_addon.py google-apps --from DIR --version 20261216 -o google-apps.zip   # Google services only
 ```
 
 Every edition declares `com.google.desktop.gms` (`rootdir/pc-desktop-gms.xml`), the feature a Googlebook declares
