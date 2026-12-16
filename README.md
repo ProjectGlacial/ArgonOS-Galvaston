@@ -1934,6 +1934,11 @@ and Launcher3: a status bar with a media chip (an equalizer in the album's color
 opens the Pulse media player, which the notifications shade shows too, not quick settings), a clipboard
 history button and notification cards at the top end; a taskbar with All Apps panel; a desktop with icons,
 files and apps dropped on it; the power button set in Settings > System > Power (sleep, power menu, shut down).
+That choice is for the PC's own power button (ACPI, on an internal bus). A power key on a USB or Bluetooth device,
+a keyboard's or the one some mouse receivers send by themselves, sleeps the PC instead of shutting it down or
+opening the power menu, and a press less than 30 ms after the previous release of the same device is a bounce,
+so a burst counts as one press and never opens the camera as a double tap (`PhoneWindowManager` and
+`GestureLauncherService` in our `frameworks/base`, #381).
 Settings > System > Keyboard has **Show on-screen keyboard**, which opens it even with a physical keyboard connected
 (tablets with a detachable keyboard often report one that is not attached). On a tablet or detachable (SMBIOS chassis
 30 and 32) it starts on (`rootdir/pc-tablet.sh`).
