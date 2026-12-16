@@ -154,6 +154,12 @@ static constexpr char kUsbControllerClass[] = "0x0c03";
 // mapped from the disk behind one, and a drive that leaves the bus mid-run kills init with SIGBUS. A
 // disk that sleeps is not worth that. Their link keeps the ASPM states the policy gives it.
 static constexpr char kStorageControllerClass[] = "0x01";
+// Wired network cards (Ethernet, 0x0200) never sleep at runtime. r8169 suspends a card that is up without a
+// link after 10 seconds and leaves its PHY linked at 10 Mb/s for wake-on-LAN, so only a PME brings it back
+// when a cable is plugged in. Where that PME never arrives (the RTL8411 of an ASUS X550CC, #389) the other
+// end shows a link and Android never sees one. An idle card costs little; a cable that does nothing is a
+// broken network. Wi-Fi cards (0x0280) are not matched.
+static constexpr char kEthernetControllerClass[] = "0x0200";
 // The one SSD whose link did not come back from L1 on battery: the Samsung AHCI SSD of the MacBook Air
 // 7,2 (APPLE SSD SM0256, #184). It keeps L1 off on battery. Every other drive keeps L1, which an NVMe
 // link spends most of its time in (#351).
@@ -189,6 +195,7 @@ void DeviceTuning::addPciDevices(std::vector<Knob>& knobs) {
             }
             continue;
         }
+        if (pciClass.rfind(kEthernetControllerClass, 0) == 0) continue;
         knobs.push_back({base + "/power/control", {"auto"}, "on"});
         if (pciClass.rfind(kUsbControllerClass, 0) == 0) {
             knobs.push_back({base + "/power/wakeup", {"enabled"}, "enabled"});
