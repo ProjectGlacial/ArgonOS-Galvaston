@@ -1056,8 +1056,13 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   devices it disabled.
 - **Touchpad key** (#260): the laptop's touchpad key (Fn+F6 on an ASUS Vivobook; the kernel's `KEY_TOUCHPAD_TOGGLE`, `KEY_TOUCHPAD_ON` and
   `KEY_TOUCHPAD_OFF`, which `Generic.kl` maps to F21, F22 and F23, or a plain F21 from the keyboard) turns the built-in touchpad off and on.
-  Only keys of a built-in device count and they never reach apps. The state survives restarts (`Settings.Global pc_touchpad_off`) and
-  `PcTouchpadToggleController` in `frameworks/base` does the work; `dumpsys input` shows it. Tablet mode keeps the touchpad off by itself and the key does nothing then.
+  Only keys of a built-in device count and they never reach apps. Only the toggle (`KEY_TOUCHPAD_TOGGLE`, F21) is the user's choice and
+  survives restarts (`Settings.Global pc_touchpad_off`; `settings put global pc_touchpad_off 0` applies at once). `KEY_TOUCHPAD_ON` and
+  `KEY_TOUCHPAD_OFF` (F22, F23) are the embedded controller's state right now: ideapad-laptop sends OFF when a convertible folds and ON when
+  it unfolds (#357, Lenovo Flex 5). They apply until the next toggle, setting change, tablet mode change or restart and are never stored.
+  Tablet mode keeps the touchpad off by itself and the toggle does nothing then; leaving tablet mode brings back the user's choice. The
+  first start after #357 resets a stored "off" once (`pc_touchpad_off_version`), since folding used to store it. The Copilot key
+  (Meta+Shift+F23) never touches the touchpad (#345). `PcTouchpadToggleController` in `frameworks/base` does the work; `dumpsys input` shows it.
 - **Japanese keyboard** (#263): Settings > System > Keyboard > Physical keyboard > Set up keyboard layouts lists **Japanese** (OADG109A),
   `keyboard_layout_japanese` in `frameworks/base/packages/InputDevices`. The symbols follow the key tops (`"` on 2, `@` on the
   key left of `[`, `:` and `*`, `¥` and `|` on the yen key, `\` and `_` on the ro key). The yen, ro, Henkan, Muhenkan and Katakana/Hiragana keys come
