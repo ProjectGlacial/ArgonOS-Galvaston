@@ -24,7 +24,7 @@
  * or the sound server turns the switch on). There is one switch for each display PCM, and every one goes on.
  * A Bay Trail or Cherry Trail SST card (#328) also gets the DSP's route switches and the levels of its ES8316, NAU88L24 or RT5640.
  * "pc-mixer CARD digital" sets only those switches, for the cards that have no analog output.
- * "pc-mixer CARD mic" follows the microphone jacks of a codec whose capture has one source at a time (#342).
+ * "pc-mixer CARD mic" follows the microphone jacks of a codec whose capture has one source at a time (#342, #387).
  */
 #include <stdio.h>
 #include <unistd.h>
@@ -352,12 +352,22 @@ static void set_sst(struct mixer *mixer)
  * jacks); every source enum of that name gets the item (one per capture converter). It runs until the card
  * goes away, and starts over when the card's controls are made again (a codec driver bound late). A card
  * with no such enum, or none of whose microphone items has a jack control, returns at once untouched.
+ *
+ * "Headphone Mic" is not a microphone jack (#387: a Dell's ALC3235, a Realtek ALC293 with a headset jack). It is
+ * the headphone pin used as an input, and "Headphone Mic Jack" is the headphone jack's own detection (the kernel
+ * names the headphone pin's jack after that input, snd_hda_jack_add_kctls). Selecting it turns the headphone pin
+ * into an input: hda_generic's hp-mic does it, and the Realtek driver's headset mode goes to MIC
+ * (alc_update_headset_mode), the headphone output stops and the speakers lose their auto-mute, so sound came out of
+ * the speakers and the headphones or out of neither. A headset in that jack records through "Headset Mic" (the
+ * driver's HEADSET mode, where the headphone pin stays an output), so the jack selects "Headset Mic" when the enum
+ * has it and is not followed when it has not; "Headphone Mic" itself is never selected.
  */
 #define MAX_SELECTS 4
 #define MAX_MICS 8
 
 struct mic {
-	const char *item;
+	const char *item;	/* the item whose "<item> Jack" is followed */
+	const char *source;	/* the item selected when that jack is plugged in */
 	struct mixer_ctl *jack;
 	int plugged;
 };
@@ -372,6 +382,9 @@ struct mic_jacks {
 /* The source selected when pc-mixer started, for when no microphone is left. */
 static char first_source[64];
 
+static const char HEADPHONE_MIC[] = "Headphone Mic";
+static const char HEADSET_MIC[] = "Headset Mic";
+
 static int is_source_select(struct mixer_ctl *ctl)
 {
 	const char *name = mixer_ctl_get_name(ctl);
@@ -384,16 +397,36 @@ static int is_plugged(struct mixer_ctl *jack)
 	return mixer_ctl_get_value(jack, 0) > 0;
 }
 
+static int has_item(struct mixer_ctl *select, const char *item)
+{
+	for (unsigned i = 0; i < mixer_ctl_get_num_enums(select); i++) {
+		const char *name = mixer_ctl_get_enum_string(select, i);
+		if (name && !strcmp(name, item))
+			return 1;
+	}
+	return 0;
+}
+
+/* The item to select when the jack of a microphone item is plugged in: the headphone jack's is the headset's. */
+static const char *source_of(struct mixer_ctl *select, const char *item)
+{
+	if (strcmp(item, HEADPHONE_MIC))
+		return item;
+	return has_item(select, HEADSET_MIC) ? HEADSET_MIC : NULL;
+}
+
 static void add_mic(struct mixer *mixer, struct mic_jacks *jacks, const char *item)
 {
 	char name[64];
 	struct mixer_ctl *jack;
+	const char *source;
 	if (!item || !strstr(item, "Mic") || jacks->num_mics == MAX_MICS)
 		return;
+	source = source_of(jacks->selects[0], item);
 	snprintf(name, sizeof name, "%s Jack", item);
 	jack = mixer_get_ctl_by_name(mixer, name);
-	if (jack && mixer_ctl_get_type(jack) == MIXER_CTL_TYPE_BOOL)
-		jacks->mics[jacks->num_mics++] = (struct mic){ item, jack, is_plugged(jack) };
+	if (source && jack && mixer_ctl_get_type(jack) == MIXER_CTL_TYPE_BOOL)
+		jacks->mics[jacks->num_mics++] = (struct mic){ item, source, jack, is_plugged(jack) };
 }
 
 static int find_mic_jacks(struct mixer *mixer, struct mic_jacks *jacks)
@@ -420,7 +453,7 @@ static const char *selected_source(const struct mic_jacks *jacks)
 static void select_source(const struct mic_jacks *jacks, const char *item)
 {
 	const char *now = selected_source(jacks);
-	if (!item || !*item || (now && !strcmp(now, item)))
+	if (!item || !*item || !strcmp(item, HEADPHONE_MIC) || (now && !strcmp(now, item)))
 		return;
 	for (unsigned i = 0; i < jacks->num_selects; i++)
 		if (mixer_ctl_set_enum_by_string(jacks->selects[i], item))
@@ -452,7 +485,7 @@ static const struct mic *plugged_mic(const struct mic_jacks *jacks)
 static int is_plugged_item(const struct mic_jacks *jacks, const char *item)
 {
 	for (unsigned i = 0; i < jacks->num_mics; i++)
-		if (jacks->mics[i].plugged && !strcmp(jacks->mics[i].item, item))
+		if (jacks->mics[i].plugged && !strcmp(jacks->mics[i].source, item))
 			return 1;
 	return 0;
 }
@@ -476,7 +509,7 @@ static void select_at_start(const struct mic_jacks *jacks)
 		return;
 	}
 	if (mic)
-		select_source(jacks, mic->item);
+		select_source(jacks, mic->source);
 }
 
 /*
@@ -497,13 +530,13 @@ static void follow_jacks(struct mic_jacks *jacks)
 		printf("%s Jack %s\n", mic->item, plugged ? "in" : "out");
 		if (plugged && (!newest || is_front(mic)))
 			newest = mic;
-		if (!plugged && now && !strcmp(now, mic->item))
+		if (!plugged && now && !strcmp(now, mic->source))
 			pulled = 1;
 	}
 	if (!newest && pulled)
 		newest = plugged_mic(jacks);
 	if (newest)
-		select_source(jacks, newest->item);
+		select_source(jacks, newest->source);
 	else if (pulled)
 		select_source(jacks, first_source);
 }

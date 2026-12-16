@@ -774,6 +774,15 @@ PCM 0, `Built-In Mic` or `Wired Headset Mic`): the AIDL audio HAL maps a device 
 setting per device, so offering them as two inputs would need new HAL code. Based on PR #342 by WANID01, which
 selected `Front Mic` on every input stream from the HAL.
 
+A laptop's headset jack is not a microphone jack of its own (#387: a Dell with an ALC3235, a Realtek ALC293). Its
+`Capture Source` has `Headphone Mic`, which is the headphone pin used as an input, and `Headphone Mic Jack` is the
+headphone jack's own detection. `pc-mixer` selected `Headphone Mic` whenever headphones went in, which puts the Realtek
+driver's headset mode in MIC: the headphone pin turns into an input and the speakers lose their auto-mute, so the sound
+came out of the speakers and the headphones together, or, after the codec woke up again, out of neither. `Headphone Mic`
+is now never selected. When the headphone jack is in, the source becomes `Headset Mic` (the driver's headset mode, where
+the headphone pin stays an output and the speakers are muted), and on a codec without that item the jack is not
+followed. The front and rear microphone jacks work as before.
+
 A desktop has no internal microphone, and a USB webcam's is the only one (#141). The Sonix onn. 4K Webcam (3938:1390)
 registered no capture PCM, so `0019` gives it a quirk (mixer errors ignored, and the new `SKIP_VALIDATION` flag, which
 accepts its descriptors as the `skip_validation` module parameter would, for this device only), and
