@@ -1,0 +1,171 @@
+From: LineageOS for PCs (issue #381, AMD desktop with a "2.4G Mouse" receiver)
+Subject: [PATCH] ACPI: button: a status notification sent with a wake notification is no press
+
+An AMD desktop turned itself off now and then while in use, with the power
+button set to shut down. Android logged three power key presses and
+releases from the "Power Button" input device (PNP0C0C, PWRB) within 1 ms.
+Nobody touched the button. The firmware sent them, from its wake GPE:
+
+  \_GPE._L19 (an SSDT, OEM table INTGPP01): for GP17, GP17.XHC0 and
+  GP17.XHC1, Notify (that device, 0x02), and Notify (\_SB.PWRB, 0x80)
+  together with Notify (\_SB.PWRB, 0x02).
+
+GPE 0x19 is the PME of the bridge behind the USB controllers and the HD
+audio, so it runs whenever a device behind it raises a PME while the PC is
+awake, not only on a wake from sleep. Each 0x80 became a KEY_POWER press.
+The button's GPIO event (_EVT case 0) is what a real press sends: 0x80
+alone, never with 0x02.
+
+A 0x80 notification of the power or sleep button is now reported a moment
+later (50 ms), and only when no 0x02 notification of the same button came
+within that moment. The 0x80 notifications that come in that moment are one
+press. A real press is reported as before, 50 ms later. The ignored
+notifications leave a rate-limited line in the kernel log.
+
+---
+diff --git a/drivers/acpi/button.c b/drivers/acpi/button.c
+index fcbb84a..f135460 100644
+--- a/drivers/acpi/button.c
++++ b/drivers/acpi/button.c
+@@ -191,6 +191,12 @@ struct acpi_button {
+ 	/* When the PC went to sleep: the wakeup sources active since then are what woke it. */
+ 	ktime_t suspended_at;
+ 	struct delayed_work wake_work;
++	/* A status notification waiting to be reported as a press, and the wake notification. */
++	spinlock_t press_lock;
++	bool press_pending;
++	bool press_with_wake;
++	ktime_t wake_notify_time;
++	struct delayed_work press_work;
+ };
+ 
+ static long lid_init_state = -1;
+@@ -454,12 +460,85 @@ static void acpi_lid_notify(acpi_handle handle, u32 event, void *data)
+ 	acpi_lid_update_state(button, true);
+ }
+ 
++/*
++ * A press of the power or sleep button sends a status notification (0x80) alone. Some firmware
++ * also sends 0x80 to the power button from a wake GPE, together with a wake notification (0x02),
++ * with the PC awake: an AMD desktop's \_GPE._L19, the PME of the bridge behind its USB controllers,
++ * notifies the power button with 0x80 and 0x02 three times for each PME a device behind it raises.
++ * Each 0x80 was a KEY_POWER press, and with the power button set to shut down, the PC turned off by
++ * itself (issue #381). So a 0x80 is reported a moment later, and only when no 0x02 came with it.
++ * The 0x80 notifications that come within that moment are one press.
++ */
++#define ACPI_BUTTON_PRESS_DELAY_MS	50
++
++static void acpi_button_press_work(struct work_struct *work)
++{
++	struct acpi_button *button = container_of(to_delayed_work(work), struct acpi_button,
++						  press_work);
++	struct input_dev *input = button->input;
++	unsigned long flags;
++	bool with_wake;
++	int keycode;
++
++	spin_lock_irqsave(&button->press_lock, flags);
++	with_wake = button->press_with_wake;
++	button->press_pending = false;
++	button->press_with_wake = false;
++	spin_unlock_irqrestore(&button->press_lock, flags);
++
++	if (with_wake) {
++		dev_info_ratelimited(button->dev,
++				     "status notification sent with a wake notification, not a press: ignored\n");
++		return;
++	}
++	if (button->suspended)
++		return;
++
++	keycode = test_bit(KEY_SLEEP, input->keybit) ? KEY_SLEEP : KEY_POWER;
++
++	input_report_key(input, keycode, 1);
++	input_sync(input);
++	input_report_key(input, keycode, 0);
++	input_sync(input);
++
++	acpi_bus_generate_netlink_event(button->class, dev_name(&button->adev->dev),
++					ACPI_BUTTON_NOTIFY_STATUS, ++button->pushed);
++}
++
++static void acpi_button_queue_press(struct acpi_button *button)
++{
++	unsigned long flags;
++	bool first;
++
++	spin_lock_irqsave(&button->press_lock, flags);
++	first = !button->press_pending;
++	if (first) {
++		button->press_pending = true;
++		button->press_with_wake = ktime_ms_delta(ktime_get(), button->wake_notify_time) <
++					  ACPI_BUTTON_PRESS_DELAY_MS;
++	}
++	spin_unlock_irqrestore(&button->press_lock, flags);
++
++	if (first)
++		schedule_delayed_work(&button->press_work,
++				      msecs_to_jiffies(ACPI_BUTTON_PRESS_DELAY_MS));
++}
++
++static void acpi_button_note_wake_notify(struct acpi_button *button)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&button->press_lock, flags);
++	button->wake_notify_time = ktime_get();
++	if (button->press_pending)
++		button->press_with_wake = true;
++	spin_unlock_irqrestore(&button->press_lock, flags);
++}
++
+ static void acpi_button_notify(acpi_handle handle, u32 event, void *data)
+ {
+ 	struct acpi_button *button = data;
+ 	struct acpi_device *device = button->adev;
+-	struct input_dev *input;
+-	int keycode;
+ 
+ 	switch (event) {
+ 	case ACPI_BUTTON_NOTIFY_STATUS:
+@@ -474,19 +553,14 @@ static void acpi_button_notify(acpi_handle handle, u32 event, void *data)
+ 
+ 	acpi_pm_wakeup_event(button->dev);
+ 
+-	if (button->suspended || event == ACPI_BUTTON_NOTIFY_WAKE)
++	if (event == ACPI_BUTTON_NOTIFY_WAKE) {
++		acpi_button_note_wake_notify(button);
++		return;
++	}
++	if (button->suspended)
+ 		return;
+ 
+-	input = button->input;
+-	keycode = test_bit(KEY_SLEEP, input->keybit) ? KEY_SLEEP : KEY_POWER;
+-
+-	input_report_key(input, keycode, 1);
+-	input_sync(input);
+-	input_report_key(input, keycode, 0);
+-	input_sync(input);
+-
+-	acpi_bus_generate_netlink_event(button->class, dev_name(&device->dev),
+-					event, ++button->pushed);
++	acpi_button_queue_press(button);
+ }
+ 
+ static void acpi_button_notify_run(void *data)
+@@ -851,6 +925,14 @@ static int acpi_button_probe(struct platform_device *pdev)
+ 		return dev_err_probe(dev, -ENODEV, "Unrecognized button type\n");
+ 	}
+ 
++	if (button_type != ACPI_BUTTON_TYPE_LID) {
++		spin_lock_init(&button->press_lock);
++		error = devm_delayed_work_autocancel(dev, &button->press_work,
++						     acpi_button_press_work);
++		if (error)
++			return error;
++	}
++
+ 	snprintf(button->phys, sizeof(button->phys), "%s/button/input0",
+ 		 acpi_device_hid(device));
+ 

@@ -2116,11 +2116,17 @@ and Launcher3: a status bar with a media chip (an equalizer in the album's color
 opens the Pulse media player, which the notifications shade shows too, not quick settings), a clipboard
 history button and notification cards at the top end; a taskbar with All Apps panel; a desktop with icons,
 files and apps dropped on it; the power button set in Settings > System > Power (sleep, power menu, shut down).
-That choice is for the PC's own power button (ACPI, on an internal bus). A power key on a USB or Bluetooth device,
-a keyboard's or the one some mouse receivers send by themselves, sleeps the PC instead of shutting it down or
-opening the power menu, and a press less than 30 ms after the previous release of the same device is a bounce,
-so a burst counts as one press and never opens the camera as a double tap (`PhoneWindowManager` and
-`GestureLauncherService` in our `frameworks/base`, #381).
+That choice is for the PC's own power button (ACPI, on an internal bus). A power key on a USB or Bluetooth keyboard
+sleeps the PC instead of shutting it down or opening the power menu. As a general guard, a power key press less than
+30 ms after the previous release of the same device is a bounce, so a burst counts as one press and never opens the
+camera as a double tap (`PhoneWindowManager` and `GestureLauncherService` in our `frameworks/base`).
+Some firmware sends the power button's press notification (0x80) from a wake GPE while the PC is awake: an AMD
+desktop's `\_GPE._L19`, the PME of the bridge behind its USB controllers, sent three 0x80 and three 0x02 (wake)
+notifications to `\_SB.PWRB` for each PME, so the ACPI Power Button reported three presses within 1 ms, and with the
+power button set to shut down the PC turned itself off (#381). The kernel's ACPI button driver now reports a 0x80
+50 ms later, and only when no 0x02 for the same button came in that moment; a real press sends 0x80 alone
+(`kernel/patches/0057-*`, the kernel log says "status notification sent with a wake notification, not a press:
+ignored").
 Settings > System > Keyboard has **Show on-screen keyboard**, which opens it even with a physical keyboard connected
 (tablets with a detachable keyboard often report one that is not attached). On a tablet or detachable (SMBIOS chassis
 30 and 32) it starts on (`rootdir/pc-tablet.sh`).
