@@ -2552,3 +2552,9 @@ apps are removed as before. The shortcut is listed in the shortcuts helper (Meta
 - **Win+A** opens quick settings (#347). Both are listed in the shortcuts helper (Meta+/).
 - **Copilot key** (Meta+Shift+F23): opens the assistant, or the assistant choice in Settings when no assistant app is
   set (`PhoneWindowManager`, #347). It no longer turns the built-in touchpad off (`PcTouchpadToggleController`, #345).
+- **Win+Space for the keyboard language** (#376): Settings > System > Keyboard > Physical keyboard > **Switch keyboard
+  language** picks Ctrl+Space (default) or Win+Space; Shift added to either goes to the previous language. It is the
+  per-user `Settings.Secure` key `pc_language_switch_on_meta` (`InputSettings.isLanguageSwitchOnMeta`). With Win+Space,
+  Win+Space no longer opens the assistant (the Copilot key still does) and Ctrl+Space goes to the app, so editors can
+  use it. `KeyGestureController` reads the key and `InputGestureManager` swaps the Meta+Space system shortcut; the
+  shortcuts helper (Meta+/) shows the keys in use.
