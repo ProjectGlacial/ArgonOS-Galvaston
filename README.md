@@ -2409,6 +2409,11 @@ The Googlebook's other own apps replace ours there too (#204, `GOOGLEBOOK_APPS` 
 for PcTextEditor, Calculator for ExactCalculator, Clock for DeskClock, Calendar for Etar, Photos for Glimpse, and
 Viewer (`com.google.android.desktop.backpack.client`) for PcViewer and Camelot; the framework overlays of Glimpse
 and Aperture go with their apps. The microG edition keeps the open apps.
+The Google apps edition also takes the Googlebook's Digital Wellbeing (`com.google.android.apps.wellbeing`,
+`WellbeingPrebuilt.apk` in `/product/priv-app`, with `sysconfig/wellbeing.xml`, #357). Its privileged permissions are
+in Google's `privapp-permissions-google-p.xml`, and `PcGoogleViewerFrameworkOverlay` sets `config_systemWellbeing`, so
+it holds the system wellbeing role and Settings shows "Digital Wellbeing & parental controls" (a tile the app injects
+under Security & privacy). It needs Google Play services: the microG edition has no Digital Wellbeing.
 
 Android never asks which app to use there. Calendar, calculator, clock and gallery have one app each. For files,
 the Googlebook's `preferred-apps/google-desktop.xml` makes Viewer the default for images, video, audio and PDF and

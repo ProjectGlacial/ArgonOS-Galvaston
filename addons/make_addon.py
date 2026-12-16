@@ -145,6 +145,12 @@ GOOGLE_FILES = [
     ("product/priv-app/Phonesky/Phonesky.apk", "system/product/priv-app/Phonesky/Phonesky.apk"),
     ("product/priv-app/ConfigUpdater/ConfigUpdater.apk",
      "system/product/priv-app/ConfigUpdater/ConfigUpdater.apk"),
+    # Digital Wellbeing (com.google.android.apps.wellbeing), privileged as on a Googlebook: its privileged
+    # permissions are in privapp-permissions-google-p.xml below and wellbeing.xml declares its feature, as there.
+    # The Google framework overlay (editions/PcGoogleViewerFrameworkOverlay) makes it the system wellbeing app,
+    # which puts "Digital Wellbeing & parental controls" in Settings (#357).
+    *_same_path("product/priv-app/WellbeingPrebuilt/WellbeingPrebuilt.apk",
+                "product/etc/sysconfig/wellbeing.xml"),
     ("product/etc/permissions/privapp-permissions-google-p.xml",
      "system/product/etc/permissions/privapp-permissions-google-p.xml"),
     ("product/etc/permissions/split-permissions-google.xml",

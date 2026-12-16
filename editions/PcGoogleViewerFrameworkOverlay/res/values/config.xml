@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Google's Viewer edits shared images (the share sheet's "Edit"), the values a Googlebook has. -->
+<!-- The Google apps edition's framework values, the ones a Googlebook has: Google's Viewer edits shared images (the
+     share sheet's "Edit") and Digital Wellbeing holds the system wellbeing role (Settings shows its entry, #357). -->
 <resources>
     <string name="config_preferredSystemImageEditor" translatable="false">com.google.android.desktop.backpack.client/com.google.android.desktop.backpack.client.app.gateway</string>
     <string name="config_systemImageEditor" translatable="false">com.google.android.desktop.backpack.client/com.google.android.desktop.backpack.client.app.gateway</string>
+    <string name="config_systemWellbeing" translatable="false">com.google.android.apps.wellbeing</string>
 </resources>
