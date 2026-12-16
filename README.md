@@ -2579,9 +2579,19 @@ apps are removed as before. The shortcut is listed in the shortcuts helper (Meta
 - **Win+A** opens quick settings (#347). Both are listed in the shortcuts helper (Meta+/).
 - **Copilot key** (Meta+Shift+F23): opens the assistant, or the assistant choice in Settings when no assistant app is
   set (`PhoneWindowManager`, #347). It no longer turns the built-in touchpad off (`PcTouchpadToggleController`, #345).
-- **Win+Space for the keyboard language** (#376): Settings > System > Keyboard > Physical keyboard > **Switch keyboard
-  language** picks Ctrl+Space (default) or Win+Space; Shift added to either goes to the previous language. It is the
-  per-user `Settings.Secure` key `pc_language_switch_on_meta` (`InputSettings.isLanguageSwitchOnMeta`). With Win+Space,
-  Win+Space no longer opens the assistant (the Copilot key still does) and Ctrl+Space goes to the app, so editors can
-  use it. `KeyGestureController` reads the key and `InputGestureManager` swaps the Meta+Space system shortcut; the
-  shortcuts helper (Meta+/) shows the keys in use.
+- **Keyboard shortcuts page** (#376): Settings > System > Keyboard > Physical keyboard > **Keyboard shortcuts**
+  (`PcKeyboardShortcutsFragment`) lists every system shortcut by section (system, screenshots, windows, desktops,
+  keyboard language, accessibility). Each one can get other keys (Change), a second combination (Add another), be
+  turned off or go back to its default; Reset all shortcuts clears everything. Keys already used by another action ask
+  before they move. Win+Space can now switch the keyboard language: give it to Next language and the assistant row
+  says it moved. Defaults are unchanged.
+  - Fixed and shown as such: the Copilot key (assistant, never the touchpad, #345), Alt+Tab, the Win key alone (app
+    list) and Ctrl+Alt+Z. Ctrl+C/V/X/Z/Y/A stay reserved for apps.
+  - Built on Android's custom input gestures, stored per user (`InputDataStore`, survives reboots and updates) and
+    applied at once. A custom gesture on a default's keys takes them (`InputGestureManager`); one of type
+    `KEY_GESTURE_TYPE_PC_DISABLED` turns that default off and the keys go to the app.
+    `KEY_GESTURE_TYPE_LANGUAGE_SWITCH_PREVIOUS` is the previous-language action (Ctrl+Shift+Space by default).
+    Ctrl+Space, Ctrl+Shift+Space, Print Screen and F11 are handled in `KeyGestureController` code and are listed and
+    changeable the same way. Settings reads the defaults with `InputManager.getDefaultInputGestures`.
+  - The shortcuts list (Win+/) stays a viewer: defaults whose keys the user moved or turned off are hidden there, and
+    the user's keyboard language keys show under Input.
