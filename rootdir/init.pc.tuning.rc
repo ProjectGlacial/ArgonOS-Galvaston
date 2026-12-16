@@ -2,7 +2,7 @@
 # change, so each one can be reverted on its own.
 
 # Compressed swap in RAM (fstab.zram.<mode>): lmkd keeps more apps cached before it has to kill one. zram0
-# exists from the start (built in). Settings > System > Memory (#326) sets persist.sys.pc.zram to auto
+# exists from the start (built in). Settings > System > Power > Memory (#326) sets persist.sys.pc.zram to auto
 # (unset too: half the RAM), 25, 50, off or custom (below), and it applies after a restart. It cannot run at late-fs: init
 # loads the persist properties inside post-fs-data, and this block runs after that one, still before any
 # app. "off" names no fstab, so swapon_all finds nothing to turn on.
