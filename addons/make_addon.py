@@ -11,6 +11,11 @@ system has at a path. The public build has microG; both add-ons hide it:
                                                   Google image (yours: Google's apps may not be
                                                   redistributed)
   make_addon.py none -o none.zip                  no Google services at all
+  make_addon.py google-apps --from DIR --version V -o google-apps.zip
+                                                  the add-on every ISO's owner can add on top of the microG
+                                                  edition: everything the Google apps edition has
+                                                  (Chrome, Google services, the Googlebook's apps, their
+                                                  permission files; see google_apps_entries)
 
 The zip holds addon.img and addon.json (what the installer shows and checks).
 """
@@ -170,7 +175,30 @@ GOOGLE_FILES = [
 # apps the Googlebook's replace.
 GAPPS_HIDDEN = MICROG_PATHS + CHROMIUM_PATHS + A11Y_PATHS + [path for app in GOOGLEBOOK_APPS.values() for path in app["hidden"]]
 
-TITLES = {"google": "Google apps", "none": "No Google services"}
+TITLES = {"google": "Google apps", "none": "No Google services", "google-apps": "Google apps"}
+
+# The add-on "google-apps": everything the Google apps edition has beyond the microG edition, so the microG ISO plus
+# this add-on is the Google apps edition (owner, 2026-12-16): Google Play services, the Play Store and the Services
+# Framework with their permission files, the Googlebook's own apps (Camera, Photos, Clock, Calendar, Calculator,
+# Text, Viewer, TalkBack, Google's voice) with their default permissions, preferred apps, the edition overlay config
+# and the Clock's privileged allowlist, and Chrome with its library, which hides our Chromium. Chrome also has its own
+# add-on ("chrome", for microG users who only want the browser): pc-installd never keeps both, installing google-apps
+# removes the chrome add-on and the chrome add-on is refused while google-apps is in. Destinations (the second column
+# of GOOGLE_FILES and EDITION_FILES) so the source paths stay in one list.
+GOOGLE_APPS_DESTS = {dest for _, dest in GOOGLE_FILES + EDITION_FILES}
+
+# What the add-on hides: what the Google apps edition hides.
+GOOGLE_APPS_HIDDEN = list(GAPPS_HIDDEN)
+
+# The installer and the System updates app tell the edition by folders (pc-installd source.c FLAVOR_MARKS): with the
+# Google apps over it the system is still the microG edition, so it keeps getting the microG update. This folder
+# marks that, and holds the manifest for anyone who looks.
+GOOGLE_APPS_MARK = "system/product/etc/pc-addons/google-apps/addon.json"
+
+GOOGLE_APPS_DESCRIPTION = {
+    "en": "Google Play services, the Play Store, Chrome and the other Google apps of the Google apps edition. Replaces microG and includes the Chrome add-on. Restart to finish.",
+    "pt": "Serviços do Google Play, a Play Store, o Chrome e os outros apps do Google da edição com os apps do Google. Substitui o microG e inclui o add-on do Chrome. Reinicie para concluir.",
+}
 
 
 def none_entries():
@@ -189,14 +217,33 @@ def google_entries(reference):
     return sources, list(GAPPS_HIDDEN)
 
 
-def addon_manifest(name):
-    return {"format": FORMAT, "name": name, "title": TITLES[name], "android": ANDROID, "arch": ARCH}
+def google_apps_entries(reference):
+    """(files to add, paths to hide) of the google-apps add-on: the Google apps edition's files, Google's
+    taken from reference and the edition's own from this tree."""
+    sources = [(Path(reference) / source, dest) for source, dest in GOOGLE_FILES if dest in GOOGLE_APPS_DESTS]
+    sources += [(DEVICE / source, dest) for source, dest in EDITION_FILES]
+    missing = [path for path, _ in sources if not path.is_file()]
+    if missing:
+        raise FileNotFoundError(missing[0])
+    return sources, list(GOOGLE_APPS_HIDDEN)
 
 
-def _stage(staging, files, hidden):
+def addon_manifest(name, version=None):
+    manifest = {"format": FORMAT, "name": name, "title": TITLES[name], "android": ANDROID, "arch": ARCH}
+    if name == "google-apps":
+        manifest["description"] = GOOGLE_APPS_DESCRIPTION
+    if version:
+        manifest["version"] = version
+    return manifest
+
+
+def _stage(staging, files, hidden, texts=()):
     for source, dest in files:
         (staging / dest).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, staging / dest)
+    for dest, text in texts:
+        (staging / dest).parent.mkdir(parents=True, exist_ok=True)
+        (staging / dest).write_text(text)
     for path in hidden:
         (staging / path).parent.mkdir(parents=True, exist_ok=True)
 
@@ -215,13 +262,13 @@ def _debugfs_commands(staging, hidden):
     return commands
 
 
-def build_image(image, files, hidden):
-    """An ext4 image with files (source, path) and whiteouts at the hidden paths."""
+def build_image(image, files, hidden, texts=()):
+    """An ext4 image with files (source, path), text files (path, content) and whiteouts at the hidden paths."""
     image = Path(image)
     with tempfile.TemporaryDirectory() as tmp:
         staging = Path(tmp) / "root"
         staging.mkdir()
-        _stage(staging, files, hidden)
+        _stage(staging, files, hidden, texts)
         payload = sum(f.stat().st_size for f in staging.rglob("*") if f.is_file())
         size_kb = payload * 11 // 10 // 1024 + 16 * 1024
         image.unlink(missing_ok=True)
@@ -240,20 +287,29 @@ def write_zip(out, image, manifest):
         z.writestr("addon.json", json.dumps(manifest, indent=2) + "\n")
 
 
+ENTRIES = {"google": google_entries, "google-apps": google_apps_entries, "none": lambda _reference: none_entries()}
+ENTRIES_NEEDING_REFERENCE = ("google", "google-apps")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name", choices=sorted(TITLES))
     ap.add_argument("--from", dest="reference", type=Path,
                     help="product/ and system_ext/ of a Google image (google only)")
+    ap.add_argument("--version", help="the add-on's version, what the System updates app compares (google-apps)")
     ap.add_argument("-o", "--out", type=Path, required=True)
     a = ap.parse_args()
-    if a.name == "google" and not a.reference:
-        ap.error("google needs --from")
-    files, hidden = google_entries(a.reference) if a.name == "google" else none_entries()
+    if a.name in ENTRIES_NEEDING_REFERENCE and not a.reference:
+        ap.error(f"{a.name} needs --from")
+    if a.name == "google-apps" and not a.version:
+        ap.error("google-apps needs --version")
+    files, hidden = ENTRIES[a.name](a.reference)
+    manifest = addon_manifest(a.name, a.version)
+    texts = [(GOOGLE_APPS_MARK, json.dumps(manifest, indent=2) + "\n")] if a.name == "google-apps" else []
     with tempfile.TemporaryDirectory() as tmp:
         image = Path(tmp) / "addon.img"
-        build_image(image, files, hidden)
-        write_zip(a.out, image, addon_manifest(a.name))
+        build_image(image, files, hidden, texts)
+        write_zip(a.out, image, manifest)
     print(f"{a.out}: {a.out.stat().st_size // (1024 * 1024)} MiB")
 
 
