@@ -2649,10 +2649,17 @@ Thanks to everyone behind these projects. Files taken from them keep their origi
 
 ## Mobile mode: device profiles (Settings > System > Device for Play Store)
 
-Per app, the Play Store, Play Services, the Services Framework and the apps the person marks (or every app that is not
-a system app, with "All apps") see another device: a phone, a tablet or a Googlebook. The system and the other apps keep
-seeing this PC. The code is in `frameworks/base` (`docs/pc-mobile-mode.md` there has the keys, the native property
-overlay and the SELinux mask).
+Per app, the Play Store, Play Services, the Services Framework and the apps the person marks see another device: a
+phone, a tablet or a Googlebook. The system and the other apps keep seeing this PC. The code is in `frameworks/base`
+(`docs/pc-mobile-mode.md` there has the keys, the native property overlay and the SELinux mask).
+
+- **Apps: Selected apps / All apps.** "Selected apps" is the list above. "All apps" is a system-wide phone mode: every
+  app that is not a system app sees the device, except the ones on "Apps that keep seeing this PC" (the person adds
+  and removes them, for example Chrome to keep the desktop Chrome). In that mode the system apps (desktop, Launcher3,
+  SystemUI, Settings, our Pc apps) and the Play Store, Play services/microG and the Services Framework always keep this
+  PC, so the Play Store still offers the desktop apps. Launchers the person installed are added to the exclusions when
+  "All apps" is turned on. Changing the mode, the device or the switch in "All apps" closes no app: each app changes
+  the next time it starts (`pc_device_profile_all_apps`, `pc_device_profile_excluded`).
 
 - The profiles are files in `/product/etc/pc-device-profiles/*.properties`, one module each
   (`pc-device-profile-<id>`, listed in `device.mk`; the sources are `frameworks/base/data/pc-device-profiles`). A new
