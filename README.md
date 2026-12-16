@@ -2084,6 +2084,13 @@ window back. A window capturing the keyboard keeps F11. In full screen the mouse
 second reveals the bars and the window header (maximize button to leave, close), also with the Single bar, whose
 status bar is at the bottom. The layout menu no longer shows the row of windowing mode icons under Immersive,
 Maximize and Resize (`config_layoutMenuShowsWindowingPill`): they read as the icons of those options.
+**Always on top**, in the window menu (the app name on the header) or with Win+Shift+T (the Keyboard shortcuts page
+can move it, #376): the window stays above the other windows of its desk, still under the bars, the shade and popups, and
+keeps it when moved, resized, minimized and restored or sent to another desk; the menu item shows a check while it is
+on. Maximizing the window or taking it to full screen turns it off. WM core already keeps the always-on-top child tasks
+of a desk above the others (`Task.getAdjustedChildPosition`); it now gives the focus to the window last brought to the
+front under them (`Task.mPreferredTopFocusableChild`, the focus search in `DisplayContent`), and the surface of such a
+window follows it to the minimization root, another desk or display (`Task.reparentSurfaceControl`).
 For an app that asks for it right at launch (GameActivity or winit games), the request is reported to the desktop only
 after the task's first window has drawn (`Task.fillTaskInfo`, `Task.onFirstWindowDrawn`), so the window is never
 resized before its surface exists. Apps that exited in that gap now start
