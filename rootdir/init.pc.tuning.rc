@@ -1,10 +1,13 @@
 # Memory and scheduling tuning (kernel/config.d/), in /vendor/etc/init beside init.pc.rc. One block per
 # change, so each one can be reverted on its own.
 
-# Compressed swap in RAM (fstab.zram): lmkd keeps more apps cached before it has to kill one. zram0
-# exists from the start (built in), and late-fs comes before any app runs.
-on late-fs
-    swapon_all /vendor/etc/fstab.zram
+# Compressed swap in RAM (fstab.zram.<mode>): lmkd keeps more apps cached before it has to kill one. zram0
+# exists from the start (built in). Settings > System > Memory (#326) sets persist.sys.pc.zram to auto
+# (unset too: half the RAM), 25, 50 or off, and it applies after a restart. It cannot run at late-fs: init
+# loads the persist properties inside post-fs-data, and this block runs after that one, still before any
+# app. "off" names no fstab, so swapon_all finds nothing to turn on.
+on post-fs-data
+    swapon_all /vendor/etc/fstab.zram.${persist.sys.pc.zram:-auto}
 
 # No swap read-ahead, as in CachyOS: zram has no seek time, so reading 8 pages for every one needed only
 # takes memory.
