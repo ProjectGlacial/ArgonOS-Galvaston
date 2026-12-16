@@ -954,7 +954,11 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   nothing else now logs, before the channel is killed, `ctxsw timeout:` lines with the engine status, PGRAPH's last
   method and the class on its subchannel, the FECS/GPCCS context switch state and each PBDMA's method and push
   buffer pointers (`kernel/patches/0056`, diagnostic only, one dump every 10 s at most; `dmesg | grep 'ctxsw
-  timeout'`).
+  timeout'`). nouveau maps a buffer in video memory for the CPU through a copy with rows as wide as the picture
+  (6720 bytes for 1680 pixels) while the buffer's rows are 6912 bytes, and the software video encoder read the
+  screen recording with the buffer's stride: diagonal streaks (#340). minigbm now hands a lock rows laid out with
+  the buffer's pitch whenever Mesa's map has another (`minigbm: The map has a pitch of ... its rows are copied` in
+  logcat, once per buffer), and the pixel stride gralloc gives out is that pitch too.
 - **Processor**: Android's x86_64 build needs SSSE3, SSE4.1, **SSE4.2** and **POPCNT** (Intel Core 1st
   generation or newer, AMD Bulldozer or Jaguar or newer). A Core 2 starts the kernel and then panics when
   `init` meets an unknown instruction (`Attempted to kill init! exitcode=0x00000004`).
