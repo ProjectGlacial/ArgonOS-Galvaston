@@ -646,6 +646,11 @@ as `dynamic_ssdtN.dat`) to `metadata/pc-logs/acpi/` at each start, named as `acp
 `/sys/firmware/acpi/tables`, and other tables are left out (MSDM holds a Windows key). A sleep that hangs is traced
 with the sleep trace (see "Sleep trace").
 
+i915 keeps what it captured at the last GPU hang in `/sys/class/drm/cardN/error` (the engine, and the process
+and pid behind the `GPU HANG` line of the kernel log). The kernel makes that file readable by root only, so `ueventd.rc`
+gives it to the group `system` (0440), and Diagnostics puts it in its zip as `gpu-error-cardN.txt` when it holds a
+capture (#387).
+
 A live ISO written as is (a raw copy, from a phone for example) is read-only, so it cannot hold its own
 logs. When `pc-init` cannot remount the stick read-write, it looks for **another removable disk** (USB stick or
 SD card, any disk other than the one holding the ISO) with a FAT32 or exFAT partition, waits up to 5 seconds for
@@ -773,6 +778,15 @@ SOF, USB), is left as it was and the command returns at once. Both microphones s
 PCM 0, `Built-In Mic` or `Wired Headset Mic`): the AIDL audio HAL maps a device only to a card and a PCM, with no mixer
 setting per device, so offering them as two inputs would need new HAL code. Based on PR #342 by WANID01, which
 selected `Front Mic` on every input stream from the HAL.
+
+A laptop's headset jack is not a microphone jack of its own (#387: a Dell with an ALC3235, a Realtek ALC293). Its
+`Capture Source` has `Headphone Mic`, which is the headphone pin used as an input, and `Headphone Mic Jack` is the
+headphone jack's own detection. `pc-mixer` selected `Headphone Mic` whenever headphones went in, which puts the Realtek
+driver's headset mode in MIC: the headphone pin turns into an input and the speakers lose their auto-mute, so the sound
+came out of the speakers and the headphones together, or, after the codec woke up again, out of neither. `Headphone Mic`
+is now never selected. When the headphone jack is in, the source becomes `Headset Mic` (the driver's headset mode, where
+the headphone pin stays an output and the speakers are muted), and on a codec without that item the jack is not
+followed. The front and rear microphone jacks work as before.
 
 A desktop has no internal microphone, and a USB webcam's is the only one (#141). The Sonix onn. 4K Webcam (3938:1390)
 registered no capture PCM, so `0019` gives it a quirk (mixer errors ignored, and the new `SKIP_VALIDATION` flag, which
@@ -1466,6 +1480,7 @@ device yet (it may only be in the next ISO) | ❌ does not work | n/a the PC has
 
 | Device | Boot | Display | Video | Wi-Fi | BT | Sound | Mic | Camera | Touch / pen | Keyboard / touchpad | Sensors | Suspend | Battery | Secure Boot | Issues |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|---|
+| ASUS Vivobook Go E1504FA (Ryzen 5 7520U, Radeon 610M, Intel AX210 Wi-Fi) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | ✅ | · | ✅ | ✅ | · | [#377](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/377) |
 | Dell Inspiron N5110 (i5-2430M, HD 3000 + GT 525M) | ⚠️ | ✅ | · | ❌ | 🔧 | · | · | · | · | ⚠️ | · | · | · | · | [#1](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/1) |
 | Dell Latitude 7490 (i7-8650U, UHD 620) | ✅ | ✅ | ✅ | · | · | ✅ | · | · | · | · | · | ⚠️ | · | · | [#3](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/3), [#4](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/4), [#5](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/5) |
 | Dell Latitude 3380 (i5-7200U, UHD 620, Qualcomm QCA9377 Wi-Fi and Bluetooth) | ✅ | ✅ | · | ✅ | 🔧 | 🔧 | ✅ | ✅ | n/a | ✅ | n/a | ✅ | ✅ | ✅ | [#146](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/146) |
@@ -1474,6 +1489,7 @@ device yet (it may only be in the next ISO) | ❌ does not work | n/a the PC has
 | Dell Latitude 7420 and 7440 (Snapdragon X20 LTE, DW5829e) | ✅ | · | · | · | · | · | · | · | · | · | · | · | · | · | [#94](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/94) |
 | Dell laptop with Cirrus CS8409 audio (Intel 12th gen) | ✅ | ✅ | · | · | · | · | 🔧 | ✅ | · | · | · | · | · | · | [#72](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/72) |
 | Dell XPS 15 9575 2-in-1 (i7-8705G, Radeon RX Vega M GL) | ❌ | · | · | · | · | · | · | · | · | · | · | · | · | · | [#55](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/55) |
+| Dell OptiPlex 3080 Micro desktop (i3-10100T, UHD 630, Intel AC 3165 Wi-Fi) | ✅ | ✅ | · | ✅ | · | · | · | · | n/a | ✅ | n/a | · | n/a | · | [#375](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/375) |
 | HP 255 15.6 G10 (Ryzen 5 7520U, Radeon 610M) | 🔧 | ✅ | · | ❌ | 🔧 | · | · | · | · | · | · | · | · | · | [#12](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/12) |
 | HP 255 G7 (AMD A4-9125, Radeon R3 Stoney Ridge, Realtek RTL8821CE Wi-Fi and Bluetooth) | ✅ | ✅ | · | ⚠️ | ✅ | ❌ | ❌ | ✅ | · | ✅ | · | · | · | · | [#234](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/234) |
 | HP 14s (14s-cf3062tu) | ✅ | ✅ | · | · | · | · | 🔧 | 🔧 | · | ⚠️ | · | · | · | · | [PcDiagnostics#1](https://github.com/mateusseiboth/android_packages_apps_PcDiagnostics/issues/1) |
