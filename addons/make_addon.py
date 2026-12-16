@@ -11,7 +11,7 @@ system has at a path. The public build has microG; both add-ons hide it:
                                                   Google image (yours: Google's apps may not be
                                                   redistributed)
   make_addon.py none -o none.zip                  no Google services at all
-  make_addon.py google-apps --from DIR --version V -o google-apps.zip
+  make_addon.py google-apps --from DIR --version V [--build B] -o google-apps.zip
                                                   the add-on every ISO's owner can add on top of the microG
                                                   edition: everything the Google apps edition has
                                                   (Chrome, Google services, the Googlebook's apps, their
@@ -228,12 +228,16 @@ def google_apps_entries(reference):
     return sources, list(GOOGLE_APPS_HIDDEN)
 
 
-def addon_manifest(name, version=None):
+def addon_manifest(name, version=None, build=None):
     manifest = {"format": FORMAT, "name": name, "title": TITLES[name], "android": ANDROID, "arch": ARCH}
     if name == "google-apps":
         manifest["description"] = GOOGLE_APPS_DESCRIPTION
     if version:
         manifest["version"] = version
+    # The system it was made and checked for (ro.system.build.date.utc): an update that brings the add-on along
+    # (the Google apps edition moving to the microG update) takes only the one made for its own build.
+    if build:
+        manifest["build"] = build
     return manifest
 
 
@@ -297,14 +301,17 @@ def main():
     ap.add_argument("--from", dest="reference", type=Path,
                     help="product/ and system_ext/ of a Google image (google only)")
     ap.add_argument("--version", help="the add-on's version, what the System updates app compares (google-apps)")
+    ap.add_argument("--build", help="ro.system.build.date.utc of the system the add-on is made for (google-apps)")
     ap.add_argument("-o", "--out", type=Path, required=True)
     a = ap.parse_args()
+    if a.build and not a.build.isdigit():
+        ap.error("--build is ro.system.build.date.utc, digits only")
     if a.name in ENTRIES_NEEDING_REFERENCE and not a.reference:
         ap.error(f"{a.name} needs --from")
     if a.name == "google-apps" and not a.version:
         ap.error("google-apps needs --version")
     files, hidden = ENTRIES[a.name](a.reference)
-    manifest = addon_manifest(a.name, a.version)
+    manifest = addon_manifest(a.name, a.version, a.build)
     texts = [(GOOGLE_APPS_MARK, json.dumps(manifest, indent=2) + "\n")] if a.name == "google-apps" else []
     with tempfile.TemporaryDirectory() as tmp:
         image = Path(tmp) / "addon.img"
