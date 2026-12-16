@@ -2,3 +2,5 @@
 read_logd(bootanim)
 # ...and, when it cannot draw, runs the stock /system/bin/bootanimation in the same process.
 allow bootanim bootanim_exec:file execute_no_trans;
+# Without a 3D GPU it draws with Mesa's llvmpipe, which runs the shaders it compiles (#358).
+allow bootanim self:process execmem;

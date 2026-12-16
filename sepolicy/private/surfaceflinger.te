@@ -1,0 +1,2 @@
+# Without a 3D GPU, SurfaceFlinger composes with Mesa's llvmpipe, which runs the shaders it compiles (#358).
+allow surfaceflinger self:process execmem;

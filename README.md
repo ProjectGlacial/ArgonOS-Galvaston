@@ -15,7 +15,7 @@ an existing partition and booted through GRUB, in the spirit of Android-x86 and 
 |---|---|
 | Product, board, lunch | builds (`system.img`, live ISO) |
 | Kernel | upstream 7.2 with Fedora's config + Android requirements, built with AOSP clang |
-| Graphics | Mesa (radeonsi, iris, crocus, r600, nouveau, virgl, svga, softpipe, zink; RADV, ANV, NVK, venus), minigbm on Mesa's GBM, drm_hwcomposer; virgl checked in QEMU/KVM (`virtio-vga-gl`); VMware and VirtualBox need their SVGA with 3D acceleration on (VirtualBox: VMSVGA) |
+| Graphics | Mesa (radeonsi, iris, crocus, r600, nouveau, virgl, svga, llvmpipe, softpipe, zink; RADV, ANV, NVK, venus), minigbm on Mesa's GBM, drm_hwcomposer; virgl checked in QEMU/KVM (`virtio-vga-gl`); VMware and VirtualBox need their SVGA with 3D acceleration on (VirtualBox: VMSVGA) |
 | Boot | `pc-init` initrd (folder install, live ISO); the live ISO boots to the desktop in QEMU/KVM; UEFI Secure Boot through shim + MOK checked in QEMU (shim, GRUB, signed kernel) |
 | HALs | AOSP software HALs, AIDL audio over ALSA, Wi-Fi (nl80211), Bluetooth with the profiles of a PC, USB cameras, IIO sensors (accelerometer, gyroscope, magnetometer, rotation vector, light), our Power HAL. They start in QEMU; real hardware is tested one PC at a time, see [Tested devices](#tested-devices) |
 | Installer | `PcInstaller` app + `pc-installd` root service ([packages/apps/PcInstaller](https://github.com/mateusseiboth/android_packages_apps_PcInstaller)), UEFI and BIOS, install, update (also from a USB drive on an installed system) and removal; GRUB's BIOS boot sector checked in QEMU, Android not yet booted |
@@ -71,8 +71,8 @@ SELinux files of `pc-sharesd` (`packages/apps/PcFiles/daemon/sepolicy/private`).
 
 Forks: [minigbm](https://github.com/mateusseiboth/android_external_minigbm) keeps GloDroid's sources
 (from android-generic) with Android 17's build files plus AIDL/stable-C `gbm_mesa` variants;
-[aospext](https://github.com/mateusseiboth/android_glodroid_aospext) builds radeonsi without LLVM and
-only pulls libva when VA is enabled.
+[aospext](https://github.com/mateusseiboth/android_glodroid_aospext) builds radeonsi without LLVM, links
+llvmpipe to the LLVM 16 of AOSP's SwiftShader (`libLLVM16_swiftshader`) and only pulls libva when VA is enabled.
 
 ## Apps and projects
 
@@ -1719,16 +1719,20 @@ To add or correct a device, open an issue with the model, the ISO and the logs (
 
 ### Software graphics
 
-A PC or VM without a 3D GPU draws with Mesa's softpipe: safe graphics (`nomodeset`, simpledrm on the
+A PC or VM without a 3D GPU draws with Mesa's llvmpipe: safe graphics (`nomodeset`, simpledrm on the
 firmware's framebuffer), Hyper-V (`hyperv_drm`), VirtualBox without 3D, and QEMU or Proxmox without virgl
 (standard VGA on `bochs-drm`, virtio-gpu without 3D). Nothing chooses this mode; each part falls back on its
-own:
+own. llvmpipe compiles shaders to native code with LLVM and draws on every CPU core; softpipe, one thread
+without a compiler, stays as the fallback (`setprop debug.mesa.gallium.driver softpipe`, then restart the
+framework). The renderer string says which one runs (`dumpsys SurfaceFlinger | grep GLES`: "llvmpipe (LLVM
+16.0.0, 256 bits)", 128 bits on a CPU without AVX). Builds before #358's llvmpipe ran softpipe.
 
 - minigbm allocates dumb buffers on the KMS card when there is no render node, or when the render node cannot
-  render (vmwgfx with 3D off, virtio-gpu without virgl). Mesa's gbm makes them with softpipe on the card
-  (`kms_swrast`), which exports them as dma-bufs (`patches/external/mesa3d/0012`). Before it, every buffer
-  came without an fd and SurfaceFlinger aborted in a loop with "output buffer not gpu writeable" (#358).
-- Mesa's EGL finds no render node it can use and draws with softpipe in every process. softpipe imports the
+  render (vmwgfx with 3D off, virtio-gpu without virgl). Mesa's gbm makes them with llvmpipe on the card
+  (`kms_swrast`), which exports them as dma-bufs (softpipe does since `patches/external/mesa3d/0012`). Before
+  0012, every buffer came without an fd and SurfaceFlinger aborted in a loop with "output buffer not gpu
+  writeable" (#358).
+- Mesa's EGL finds no render node it can use and draws with llvmpipe in every process. llvmpipe imports the
   buffers as dma-bufs and draws in them in place (external/mesa3d, `dri_sw` winsys). A virtio-gpu without 3D
   takes the same path, and EGL drops DRM master on any card it opens, so the composer keeps the screen
   (`patches/external/mesa3d/0013`; SurfaceFlinger held master and the composer fell back to a headless
