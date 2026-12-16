@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent
 DEVICE = ROOT.parent
 RC = (ROOT / "init.pc.tuning.rc").read_text()
-FSTAB = [line.split() for line in (ROOT / "fstab.zram").read_text().splitlines()
+FSTAB = [line.split() for line in (ROOT / "fstab.zram.auto").read_text().splitlines()
          if line.strip() and not line.startswith("#")]
 MK = (DEVICE / "device.mk").read_text()
 
@@ -21,8 +21,10 @@ class ZramTest(unittest.TestCase):
         self.assertEqual(FSTAB, [["/dev/block/zram0", "none", "swap", "defaults", "zramsize=50%"]])
 
     def test_init_turns_it_on_from_the_installed_fstab(self):
-        self.assertEqual(block("on late-fs"), "    swapon_all /vendor/etc/fstab.zram")
-        self.assertIn("device/pc/pc_x86_64/rootdir/fstab.zram:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.zram", MK)
+        self.assertEqual(block("on post-fs-data"),
+                         "    swapon_all /vendor/etc/fstab.zram.${persist.sys.pc.zram:-auto}")
+        for mode in ("auto", "25", "50"):
+            self.assertIn("rootdir/fstab.zram.%s:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.zram.%s" % (mode, mode), MK)
 
     def test_vold_fstab_is_left_as_it_is(self):
         self.assertNotIn("zram", (ROOT / "fstab.pc").read_text())

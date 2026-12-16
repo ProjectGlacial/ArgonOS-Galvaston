@@ -1,0 +1,6 @@
+# Compressed swap in RAM: zram0, sized at half the RAM, compressed with zstd (the kernel's default,
+# kernel/config.d/zram.config). init.pc.tuning.rc turns it on with swapon_all, picking the fstab.zram.<mode>
+# that persist.sys.pc.zram names (auto when unset). Its own file: fstab.pc only lists the removable disks
+# vold mounts, and pc-init mounts everything else.
+
+/dev/block/zram0    none    swap    defaults    zramsize=50%
