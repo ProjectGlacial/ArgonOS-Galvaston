@@ -1455,11 +1455,20 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   (1 when the primary display is a monitor, 0 when it is the PC's own panel): the display type is internal for the
   primary either way, so Settings lists the default display under External displays, and the window manager lets
   it rotate with the accelerometer, only when that property says it is a monitor (a Steam Deck's panel is not listed).
-  **Overlay planes** (`ro.vendor.hwc.use_overlay_planes=panel`, #351): the PC's own panel (eDP, LVDS, DSI) shows
-  layers on the display's overlay planes while it is the only display, so a full-screen video or game, the wallpaper
-  and the bars are scanned out as they are and the GPU draws again only the layers that change. Windows with shadows
-  or rounded corners, and the layers between them, are still drawn by the GPU into one layer (SurfaceFlinger asks for
-  that), and a layout the display refuses in its test commit falls back to the GPU for that frame. With a second
+  **Overlay planes** (`ro.vendor.hwc.use_overlay_planes`, #351): off (`0`) in the build until they are tested on AMD
+  DCN 2.1 (Renoir) and DCN 3.5 (ROG Flow Z13); 20261215-1116 shipped `panel` and the Z13 hung or reset. With `panel`
+  the PC's own panel (eDP, LVDS, DSI) shows layers on the display's overlay planes while it is the only display, so a
+  full-screen video or game, the wallpaper and the bars are scanned out as they are and the GPU draws again only the
+  layers that change. Windows with shadows or rounded corners, and the layers between them, are still drawn by the
+  GPU into one layer (SurfaceFlinger asks for that), and a layout the display refuses in its test commit falls back
+  to the GPU in the same validate. A refused
+  layout is not tested again for 16 frames, twice as long after each further refusal (up to 2048 frames), and four
+  refused layouts in a row hold every overlay layout back the same way. A layout that needs a modeset is refused, never
+  shown with one. On amdgpu at most 4 planes go to one screen (the display core's limit), the cursor plane included
+  when the display core draws the pointer as an overlay, so the panel uses the primary plane and 2 overlay planes and
+  keeps a slot for the pointer. The pointer goes on the cursor plane or is drawn by the GPU, never on an overlay
+  plane. To test without a new build, as root: `setprop vendor.hwc.drm.use_overlay_planes panel` (it applies from
+  the next frame; `setprop vendor.hwc.drm.use_overlay_planes ""` goes back to the build's value). With a second
   display every screen uses only the primary and cursor planes: amdgpu's overlay planes serve any screen from one
   pool of display pipes, and on AMD Renoir the taskbar of a second monitor on an overlay plane vanished whenever that
   screen stood still. When displays come or go, `drm_hwcomposer` asks every display to compose again, so the panel

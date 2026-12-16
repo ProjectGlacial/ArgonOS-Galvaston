@@ -78,7 +78,9 @@ PRODUCT_COPY_FILES += \
 # drm_hwcomposer: only the primary and cursor planes. "panel" (overlay planes on the PC's own panel) is
 # off again: on an AMD DCN 3.5 panel with Panel Replay the planner offered more planes than the display
 # core accepts and the machine hung or reset (#351, 20261215-1116). With overlay planes the taskbar of a
-# second monitor (AMD Renoir) also vanished whenever the screen stood still.
+# second monitor (AMD Renoir) also vanished whenever the screen stood still. drm_hwcomposer now keeps to
+# amdgpu's 4 planes per screen and backs off refused layouts; "panel" comes back only after tests on AMD
+# DCN 2.1 and 3.5 (setprop vendor.hwc.drm.use_overlay_planes panel tries it without a new build).
 PRODUCT_VENDOR_PROPERTIES += ro.vendor.hwc.use_overlay_planes=0
 
 # Vulkan features. pc-drivers.sh lays pc-no-vulkan.xml over them without a Vulkan GPU.
