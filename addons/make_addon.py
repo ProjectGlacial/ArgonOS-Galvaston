@@ -13,9 +13,9 @@ system has at a path. The public build has microG; both add-ons hide it:
   make_addon.py none -o none.zip                  no Google services at all
   make_addon.py google-apps --from DIR --version V -o google-apps.zip
                                                   the add-on every ISO's owner can add on top of the microG
-                                                  edition: Google Play services, Services Framework, Play
-                                                  Store and ConfigUpdater with their permission files, and
-                                                  nothing else (see google_apps_entries)
+                                                  edition: everything the Google apps edition has but Chrome
+                                                  (Google services, the Googlebook's apps, their permission
+                                                  files; see google_apps_entries)
 
 The zip holds addon.img and addon.json (what the installer shows and checks).
 """
@@ -171,25 +171,20 @@ GAPPS_HIDDEN = MICROG_PATHS + CHROMIUM_PATHS + A11Y_PATHS + [path for app in GOO
 
 TITLES = {"google": "Google apps", "none": "No Google services", "google-apps": "Google apps"}
 
-# The add-on "google-apps" (the Google services on top of the microG edition, the way the Chrome add-on is added):
-# only what makes Google Play services, the Play Store and the Services Framework run, and the permission files
-# that let them (the privileged allowlists, split permissions, sysconfig, default permissions). The Googlebook's own
-# apps (Camera, Photos, Clock...), Chrome, TalkBack and the edition overlay stay out: they are not services, and
-# Chrome has its own add-on. It hides MICROG_PATHS, the same package names. Destinations (GOOGLE_FILES' second
-# column) so the source paths stay in one list.
-GOOGLE_APPS_DESTS = {
-    "system/product/apex/com.google.android.gmssystem.apex",
-    "system/system_ext/priv-app/GoogleServicesFramework/GoogleServicesFramework.apk",
-    "system/product/priv-app/Phonesky/Phonesky.apk",
-    "system/product/priv-app/ConfigUpdater/ConfigUpdater.apk",
-    "system/product/etc/permissions/privapp-permissions-google-p.xml",
-    "system/product/etc/permissions/split-permissions-google.xml",
-    "system/system_ext/etc/permissions/privapp-permissions-google-se.xml",
-    "system/product/etc/sysconfig/google.xml",
-    "system/product/etc/sysconfig/google-hiddenapi-package-whitelist.xml",
-    "system/product/etc/sysconfig/allowed_apex_com.google.android.gmssystem.xml",
-    "system/product/etc/default-permissions/default-permissions-google.xml",
+# The add-on "google-apps": everything the Google apps edition has beyond the microG edition, so the microG ISO plus
+# this add-on is the Google apps edition (owner, 2026-12-16): Google Play services, the Play Store and the Services
+# Framework with their permission files, and the Googlebook's own apps (Camera, Photos, Clock, Calendar, Calculator,
+# Text, Viewer, TalkBack, Google's voice) with their default permissions, preferred apps, the edition overlay config and
+# the Clock's privileged allowlist. Only Chrome (and its library) stays out: it has its own add-on, which also hides
+# our Chromium. Destinations (the second column of GOOGLE_FILES and EDITION_FILES) so the source paths stay in one list.
+CHROME_DESTS = {
+    "system/product/app/Chrome/Chrome.apk",
+    "system/product/app/TrichromeLibrary/TrichromeLibrary.apk",
 }
+GOOGLE_APPS_DESTS = {dest for _, dest in GOOGLE_FILES + EDITION_FILES} - CHROME_DESTS
+
+# What the add-on hides: what the Google apps edition hides (GAPPS_HIDDEN) but our Chromium, which the Chrome add-on hides.
+GOOGLE_APPS_HIDDEN = [path for path in GAPPS_HIDDEN if path not in CHROMIUM_PATHS]
 
 # The installer and the System updates app tell the edition by folders (pc-installd source.c FLAVOR_MARKS): with the
 # Google apps over it the system is still the microG edition, so it keeps getting the microG update. This folder
@@ -197,8 +192,8 @@ GOOGLE_APPS_DESTS = {
 GOOGLE_APPS_MARK = "system/product/etc/pc-addons/google-apps/addon.json"
 
 GOOGLE_APPS_DESCRIPTION = {
-    "en": "Google Play services and the Play Store. Replaces microG. Restart to finish.",
-    "pt": "Serviços do Google Play e a Play Store. Substitui o microG. Reinicie para concluir.",
+    "en": "Google Play services, the Play Store and the Google apps of the Google apps edition. Replaces microG. Restart to finish.",
+    "pt": "Serviços do Google Play, a Play Store e os apps do Google da edição com os apps do Google. Substitui o microG. Reinicie para concluir.",
 }
 
 
@@ -219,15 +214,14 @@ def google_entries(reference):
 
 
 def google_apps_entries(reference):
-    """(files to add, paths to hide) of the google-apps add-on: the services of GOOGLE_FILES, taken from reference.
-    Only these files are needed in reference; the Googlebook's other apps may be missing."""
-    services = [(Path(reference) / source, dest) for source, dest in GOOGLE_FILES if dest in GOOGLE_APPS_DESTS]
-    if len(services) != len(GOOGLE_APPS_DESTS):
-        raise LookupError("GOOGLE_APPS_DESTS names a file GOOGLE_FILES does not have")
-    missing = [path for path, _ in services if not path.is_file()]
+    """(files to add, paths to hide) of the google-apps add-on: the Google apps edition's files but Chrome, Google's
+    taken from reference and the edition's own from this tree."""
+    sources = [(Path(reference) / source, dest) for source, dest in GOOGLE_FILES if dest in GOOGLE_APPS_DESTS]
+    sources += [(DEVICE / source, dest) for source, dest in EDITION_FILES]
+    missing = [path for path, _ in sources if not path.is_file()]
     if missing:
         raise FileNotFoundError(missing[0])
-    return services, list(MICROG_PATHS)
+    return sources, list(GOOGLE_APPS_HIDDEN)
 
 
 def addon_manifest(name, version=None):
