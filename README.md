@@ -950,7 +950,11 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   fixes for it, backported. `0011`: a killed channel no longer crashes Mesa in `pushbuf_dump` (the rejected pushbuf
   zeroed the memory limits); a robust context gets a reset status, any other ends with
   `nouveau: the kernel killed the GPU channel` in logcat, and `nvc0: linear render target ...` names a linear
-  render target the 3D engine cannot use.
+  render target the 3D engine cannot use. A GK104/GK106/GK107 that hangs with `SCHED_ERROR 0a [CTXSW_TIMEOUT]` and
+  nothing else now logs, before the channel is killed, `ctxsw timeout:` lines with the engine status, PGRAPH's last
+  method and the class on its subchannel, the FECS/GPCCS context switch state and each PBDMA's method and push
+  buffer pointers (`kernel/patches/0056`, diagnostic only, one dump every 10 s at most; `dmesg | grep 'ctxsw
+  timeout'`).
 - **Processor**: Android's x86_64 build needs SSSE3, SSE4.1, **SSE4.2** and **POPCNT** (Intel Core 1st
   generation or newer, AMD Bulldozer or Jaguar or newer). A Core 2 starts the kernel and then panics when
   `init` meets an unknown instruction (`Attempted to kill init! exitcode=0x00000004`).

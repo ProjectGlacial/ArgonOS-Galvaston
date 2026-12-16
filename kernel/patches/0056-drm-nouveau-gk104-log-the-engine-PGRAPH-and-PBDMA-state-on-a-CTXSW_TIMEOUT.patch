@@ -1,0 +1,226 @@
+From: LineageOS for PCs (issue #340)
+Subject: [PATCH] drm/nouveau/gk104: log the engine, PGRAPH and PBDMA state on a CTXSW_TIMEOUT
+
+A GK106 hangs with "fifo: SCHED_ERROR 0a [CTXSW_TIMEOUT]" and nothing
+else: no PGRAPH trap, no MMU fault, no method data. The recovery kills
+the channel and the log does not say which 3D operation hung.
+
+Before gf100_fifo_intr_ctxsw_timeout() starts the recovery, print once
+per event (rate limited to one dump every 10 seconds), for every engine
+in the timeout mask:
+
+- the ENGN status (0x002640 + engn * 8) decoded into busy, faulted,
+  chsw, save, load, prev and next ids, and the channel the engine is on
+  with its name;
+- for GR, the PGRAPH status, engine status, activity, intr and trap
+  registers, the last method PGRAPH received (0x400704/0x400708) with
+  the class bound to its subchannel (0x404200 + subc * 4), and the
+  FECS/GPCCS context switch state (current and new context, mailboxes);
+- for every PBDMA of the runlist, the channel it holds, GP_GET/GP_PUT,
+  GET/PUT with their high halves, the PB header, METHOD0/DATA0 and
+  METHOD1/DATA1 decoded into subchannel and method, and the PBDMA
+  interrupt registers.
+
+The class and method name the hung operation (for Mesa's nvc0 driver
+subchannel 0 is 3D, 1 compute, 2 inline-to-memory, 3 2D, 4 copy).
+Only registers are read: the recovery is the same as before, on every
+GPU. Only gk104_fifo (GK104, GK106, GK107) gets the dump.
+---
+diff --git a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/gk104.c b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/gk104.c
+index 5655eda..263c1f1 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/gk104.c
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/gk104.c
+@@ -36,6 +36,8 @@
+ #include <nvif/class.h>
+ #include <nvif/if900d.h>
+ 
++#include <linux/ratelimit.h>
++
+ void
+ gk104_chan_stop(struct nvkm_chan *chan)
+ {
+@@ -798,6 +800,175 @@ gk104_fifo_runl_ctor(struct nvkm_fifo *fifo)
+ 	return 0;
+ }
+ 
++/*
++ * CTXSW_TIMEOUT diagnostics.
++ *
++ * A context switch timeout kills the channel, and the MMU fault that the
++ * recovery triggers says nothing about what the engine was doing.  Print the
++ * engine status, the PGRAPH and FECS/GPCCS state, and the PBDMA state (current
++ * method and push buffer pointers) of the runlist before the recovery changes
++ * them, so the guilty channel, subchannel/class and method can be read from
++ * the log.  This only reads registers, and is rate limited.
++ */
++static void
++gk104_fifo_ctxsw_timeout_name(struct nvkm_runl *runl, int id, bool cgid, char *name, size_t size)
++{
++	struct nvkm_cgrp *cgrp;
++	struct nvkm_chan *chan;
++	unsigned long flags;
++
++	strscpy(name, "unknown", size);
++	if (id < 0)
++		return;
++
++	if (cgid) {
++		if (!runl->cgid || id >= runl->cgid->nr)
++			return;
++
++		cgrp = nvkm_runl_cgrp_get_cgid(runl, id, &flags);
++		if (cgrp)
++			strscpy(name, cgrp->name, size);
++		nvkm_cgrp_put(&cgrp, flags);
++		return;
++	}
++
++	if (!runl->chid || id >= runl->chid->nr)
++		return;
++
++	chan = nvkm_runl_chan_get_chid(runl, id, &flags);
++	if (chan)
++		strscpy(name, chan->name, size);
++	nvkm_chan_put(&chan, flags);
++}
++
++static void
++gk104_fifo_ctxsw_timeout_engn(struct nvkm_engn *engn)
++{
++	struct nvkm_subdev *subdev = &engn->runl->fifo->engine.subdev;
++	u32 stat = nvkm_rd32(subdev->device, 0x002640 + (engn->id * 0x08));
++	char name[64];
++	bool cgid = false;
++	int id;
++
++	id = engn->func->cxid ? engn->func->cxid(engn, &cgid) : -ENODEV;
++	gk104_fifo_ctxsw_timeout_name(engn->runl, id, cgid, name, sizeof(name));
++
++	nvkm_error(subdev, "ctxsw timeout: engn %02d [%s] status %08x busy %d faulted %d "
++			   "chsw %d save %d load %d prev %s %d next %s %d -> %s %d [%s]\n",
++		   engn->id, engn->engine->subdev.name, stat,
++		   !!(stat & 0x80000000), !!(stat & 0x40000000), !!(stat & 0x00008000),
++		   !!(stat & 0x00004000), !!(stat & 0x00002000),
++		   (stat & 0x00001000) ? "tsg" : "ch", stat & 0x00000fff,
++		   (stat & 0x10000000) ? "tsg" : "ch", (stat & 0x0fff0000) >> 16,
++		   cgid ? "tsg" : "ch", id, name);
++}
++
++static void
++gk104_fifo_ctxsw_timeout_gr(struct nvkm_subdev *subdev)
++{
++	struct nvkm_device *device = subdev->device;
++	u32 addr = nvkm_rd32(device, 0x400704);
++	u32 subc = (addr & 0x00070000) >> 16;
++	u32 gpcnr, gpc, base;
++
++	/* PGRAPH disabled in PMC: its registers can't be read. */
++	if (!(nvkm_rd32(device, 0x000200) & 0x00001000)) {
++		nvkm_error(subdev, "ctxsw timeout: gr disabled\n");
++		return;
++	}
++
++	nvkm_error(subdev, "ctxsw timeout: gr status %08x engine %08x activity %08x %08x %08x %08x "
++			   "intr %08x trap %08x\n",
++		   nvkm_rd32(device, 0x400700), nvkm_rd32(device, 0x40060c),
++		   nvkm_rd32(device, 0x400380), nvkm_rd32(device, 0x400384),
++		   nvkm_rd32(device, 0x400388), nvkm_rd32(device, 0x400390),
++		   nvkm_rd32(device, 0x400100), nvkm_rd32(device, 0x400108));
++	nvkm_error(subdev, "ctxsw timeout: gr last method subc %d class %04x mthd %04x data %08x\n",
++		   subc, subc < 4 ? nvkm_rd32(device, 0x404200 + (subc * 4)) : 0,
++		   addr & 0x00003ffc, nvkm_rd32(device, 0x400708));
++	nvkm_error(subdev, "ctxsw timeout: fecs ctx %08x new %08x intr %08x done %08x "
++			   "mailbox %08x %08x %08x %08x %08x %08x\n",
++		   nvkm_rd32(device, 0x409b00), nvkm_rd32(device, 0x409b04),
++		   nvkm_rd32(device, 0x409c18), nvkm_rd32(device, 0x409400),
++		   nvkm_rd32(device, 0x409800), nvkm_rd32(device, 0x409804),
++		   nvkm_rd32(device, 0x409808), nvkm_rd32(device, 0x40980c),
++		   nvkm_rd32(device, 0x409810), nvkm_rd32(device, 0x409814));
++
++	gpcnr = min_t(u32, nvkm_rd32(device, 0x409604) & 0xffff, 8);
++	for (gpc = 0; gpc < gpcnr; gpc++) {
++		base = 0x502000 + (gpc * 0x8000);
++		nvkm_error(subdev, "ctxsw timeout: gpccs%d done %08x mailbox %08x %08x %08x %08x\n",
++			   gpc, nvkm_rd32(device, base + 0x400),
++			   nvkm_rd32(device, base + 0x800), nvkm_rd32(device, base + 0x804),
++			   nvkm_rd32(device, base + 0x808), nvkm_rd32(device, base + 0x80c));
++	}
++}
++
++static void
++gk104_fifo_ctxsw_timeout_runq(struct nvkm_runl *runl, struct nvkm_runq *runq)
++{
++	struct nvkm_subdev *subdev = &runq->fifo->engine.subdev;
++	struct nvkm_device *device = subdev->device;
++	u32 base = 0x040000 + (runq->id * 0x2000);
++	u32 chid = nvkm_rd32(device, base + 0x120) & runq->fifo->chid->mask;
++	u32 mthd = nvkm_rd32(device, base + 0x0c0);
++	char name[64];
++
++	gk104_fifo_ctxsw_timeout_name(runl, chid, false, name, sizeof(name));
++
++	nvkm_error(subdev, "ctxsw timeout: PBDMA%d ch %d [%s] status %08x gp_get %08x gp_put %08x "
++			   "get %08x%08x put %08x%08x header %08x\n",
++		   runq->id, chid, name, nvkm_rd32(device, 0x003080 + (runq->id * 4)),
++		   nvkm_rd32(device, base + 0x014), nvkm_rd32(device, base + 0x000),
++		   nvkm_rd32(device, base + 0x01c), nvkm_rd32(device, base + 0x018),
++		   nvkm_rd32(device, base + 0x060), nvkm_rd32(device, base + 0x05c),
++		   nvkm_rd32(device, base + 0x084));
++	nvkm_error(subdev, "ctxsw timeout: PBDMA%d method0 %08x subc %d mthd %04x data0 %08x "
++			   "method1 %08x data1 %08x intr %08x hce %08x\n",
++		   runq->id, mthd, (mthd & 0x00070000) >> 16, mthd & 0x00003ffc,
++		   nvkm_rd32(device, base + 0x0c4),
++		   nvkm_rd32(device, base + 0x0c8), nvkm_rd32(device, base + 0x0cc),
++		   nvkm_rd32(device, base + 0x108), nvkm_rd32(device, base + 0x148));
++}
++
++static void
++gk104_fifo_ctxsw_timeout_dump(struct nvkm_fifo *fifo, u32 engm)
++{
++	static DEFINE_RATELIMIT_STATE(rs, 10 * HZ, 1);
++	struct nvkm_runl *runl;
++	struct nvkm_engn *engn;
++	bool hit, gr;
++	int i;
++
++	if (!__ratelimit(&rs))
++		return;
++
++	nvkm_runl_foreach(runl, fifo) {
++		hit = gr = false;
++		nvkm_runl_foreach_engn_cond(engn, runl, engm & BIT(engn->id)) {
++			gk104_fifo_ctxsw_timeout_engn(engn);
++			gr |= engn->engine->subdev.type == NVKM_ENGINE_GR;
++			hit = true;
++		}
++
++		if (!hit)
++			continue;
++
++		if (gr)
++			gk104_fifo_ctxsw_timeout_gr(&fifo->engine.subdev);
++
++		for (i = 0; i < runl->runq_nr; i++)
++			gk104_fifo_ctxsw_timeout_runq(runl, runl->runq[i]);
++	}
++}
++
++static void
++gk104_fifo_intr_ctxsw_timeout(struct nvkm_fifo *fifo, u32 engm)
++{
++	gk104_fifo_ctxsw_timeout_dump(fifo, engm);
++	gf100_fifo_intr_ctxsw_timeout(fifo, engm);
++}
++
+ int
+ gk104_fifo_chid_nr(struct nvkm_fifo *fifo)
+ {
+@@ -814,7 +985,7 @@ gk104_fifo = {
+ 	.init_pbdmas = gk104_fifo_init_pbdmas,
+ 	.intr = gk104_fifo_intr,
+ 	.intr_mmu_fault_unit = gf100_fifo_intr_mmu_fault_unit,
+-	.intr_ctxsw_timeout = gf100_fifo_intr_ctxsw_timeout,
++	.intr_ctxsw_timeout = gk104_fifo_intr_ctxsw_timeout,
+ 	.mmu_fault = &gk104_fifo_mmu_fault,
+ 	.nonstall = &gf100_fifo_nonstall,
+ 	.runl = &gk104_runl,
