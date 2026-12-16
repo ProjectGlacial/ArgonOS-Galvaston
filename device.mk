@@ -81,6 +81,7 @@ PRODUCT_COPY_FILES += \
 # second monitor (AMD Renoir) also vanished whenever the screen stood still.
 PRODUCT_VENDOR_PROPERTIES += ro.vendor.hwc.use_overlay_planes=0
 
+# Vulkan features. pc-drivers.sh lays pc-no-vulkan.xml over them without a Vulkan GPU.
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.vulkan.level-1.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.level.xml \
     frameworks/native/data/etc/android.hardware.vulkan.version-1_3.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version.xml \

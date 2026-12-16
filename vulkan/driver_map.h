@@ -4,6 +4,7 @@
  * older, no Mesa Vulkan driver exists). The id lists come from Mesa's include/pci_ids (crocus, iris,
  * i830 and i915 headers); an id in neither list is newer than Gen8 and goes to anv.
  * For nouveau the GPU's chipset picks it: NVK from Turing on, none before.
+ * For virtio_gpu the host picks it: Venus when the host offers it, none with virgl only.
  */
 #pragma once
 #include <stddef.h>
@@ -68,14 +69,22 @@ static inline const char *nouveau_vulkan_driver_for(uint16_t chipset)
 	return chipset >= NOUVEAU_CHIPSET_TURING ? "vulkan.nouveau.so" : NULL;
 }
 
+/* Venus needs the host's Vulkan: has_venus is 1 when the host offers its capset (vulkan_gpu.h). Without it
+ * vulkan.virtio.so loads and finds no GPU, and apps saw Vulkan features with no device behind them. */
+static inline const char *virtio_vulkan_driver_for(uint16_t has_venus)
+{
+	return has_venus ? "vulkan.virtio.so" : NULL;
+}
+
 /* Kernel drivers whose Vulkan driver depends on the GPU: the id is the PCI device id on i915, the
- * chipset on nouveau (vulkan_pc.c reads the one each needs). */
+ * chipset on nouveau, Venus or not on virtio_gpu (vulkan_gpu.h reads the one each needs). */
 static const struct {
 	const char *kernel;
 	const char *(*vulkan_for)(uint16_t gpu_id);
 } VULKAN_DRIVERS_BY_GPU[] = {
 	{ "i915", intel_vulkan_driver_for },
 	{ "nouveau", nouveau_vulkan_driver_for },
+	{ "virtio_gpu", virtio_vulkan_driver_for },
 };
 
 static const struct {
@@ -84,7 +93,6 @@ static const struct {
 } VULKAN_DRIVERS[] = {
 	{ "amdgpu", "vulkan.radeon.so" },
 	{ "xe", "vulkan.intel.so" },
-	{ "virtio_gpu", "vulkan.virtio.so" },
 };
 
 static inline const char *vulkan_driver_for(const char *kernel_driver, uint16_t gpu_id)

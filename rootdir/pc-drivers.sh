@@ -87,12 +87,23 @@ done
 
 # The system tells apps the GPU runs Vulkan. On a GPU no Mesa Vulkan driver runs (an Intel HD 3000, older
 # than Mesa's Intel drivers) Chromium believed it, failed to start its GPU process on Vulkan and closed
-# (#1). Without a Vulkan GPU the features go away, and apps draw with OpenGL ES.
-if ! /system/bin/timeout 10 /vendor/bin/pc-vulkan-probe; then
+# (#1). Without a Vulkan GPU the features go away, and apps draw with OpenGL ES. The probe finds the GPU the
+# way the Vulkan HAL does, from the render nodes, and loads no Vulkan driver: one that did hung here waiting
+# for the allocator service, timed out, and every Intel, NVIDIA and Venus PC lost its Vulkan features (#378).
+# A timeout (124) says nothing about the GPU, so the features stay then. GraphicsEnvironment
+# (frameworks/base) reads the same feature to keep ANGLE, which only runs on Vulkan, off for apps
+# that ask for it (#229).
+vulkan=$(/system/bin/timeout 10 /vendor/bin/pc-vulkan-probe)
+status=$?
+echo "pc-drivers: pc-vulkan-probe exit $status: $vulkan" > /dev/kmsg
+case $status in
+0 | 124) ;;
+*)
     for feature in level version; do
         mount -o bind,ro /vendor/etc/pc-no-vulkan.xml /vendor/etc/permissions/android.hardware.vulkan.$feature.xml
     done
-fi
+    ;;
+esac
 
 # Devices only a module creates, which no uevent asks for: /dev/uinput (Bluetooth remote controls and
 # media keys) and /dev/vhost-net (networking of the Linux terminal's VMs).
