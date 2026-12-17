@@ -3,8 +3,8 @@
 # A platform domain: it reads files on /system, which Treble forbids to vendor domains.
 type pc_arm_cpuinfo, domain, coredomain;
 type pc_arm_cpuinfo_exec, system_file_type, exec_type, file_type;
-# /dev/pc-arm-cpuinfo and the lists in it.
-type pc_arm_cpuinfo_file, file_type;
+# /dev/pc-arm-cpuinfo and the lists in it (dev_type: sepolicy_tests TestDevTypeViolations wants it under /dev).
+type pc_arm_cpuinfo_file, dev_type;
 
 init_daemon_domain(pc_arm_cpuinfo)
 
