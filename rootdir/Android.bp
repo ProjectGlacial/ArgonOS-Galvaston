@@ -1,0 +1,8 @@
+// persist.sys.pc.zram=custom (#326): init.pc.tuning.rc writes the fstab with the size picked in Settings to
+// /data/vendor at post-fs-data. This link lets the swapon_all that reads /vendor/etc/fstab.zram.<mode> read it too.
+install_symlink {
+    name: "pc_fstab_zram_custom",
+    vendor: true,
+    installed_location: "etc/fstab.zram.custom",
+    symlink_target: "/data/vendor/fstab.zram.custom",
+}

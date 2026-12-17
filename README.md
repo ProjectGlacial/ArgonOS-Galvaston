@@ -2022,7 +2022,8 @@ init has loaded the persist properties). `cat /proc/swaps` shows it. The size is
 `persist.sys.pc.zram` is `auto` (also when unset: half the RAM, as before), `50`, `25`, `off` or `custom`, and
 it applies after a restart; the algorithm stays zstd. `custom` takes the size from `persist.sys.pc.zram_percent`
 (percent of the RAM; Settings offers 10 to 100, fs_mgr takes up to 200): init writes a one line
-`/data/vendor/fstab.zram.custom` at `post-fs-data` and turns it on. Settings (System > Power > Memory) writes
+`/data/vendor/fstab.zram.custom` at `post-fs-data`, and `/vendor/etc/fstab.zram.custom` links to it
+(`rootdir/Android.bp`), so the same `swapon_all` turns it on before zygote. Settings (System > Power > Memory) writes
 them, or `setprop persist.sys.pc.zram_percent 75; setprop persist.sys.pc.zram custom`.
 
 **No swap read-ahead** (`vm.page-cluster 0`, as in CachyOS): zram has no seek time, so reading 8 pages for

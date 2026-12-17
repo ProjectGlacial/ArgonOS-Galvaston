@@ -121,6 +121,10 @@ PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/rootdir/pc-clock-data.sh:$(TARGET_COPY_OUT_VENDOR)/bin/pc-clock-data.sh \
     device/pc/pc_x86_64/rootdir/excluded-input-devices.xml:$(TARGET_COPY_OUT_VENDOR)/etc/excluded-input-devices.xml
 
+# /vendor/etc/fstab.zram.custom -> /data/vendor/fstab.zram.custom, the size picked in Settings (#326,
+# rootdir/Android.bp, init.pc.tuning.rc).
+PRODUCT_PACKAGES += pc_fstab_zram_custom
+
 # X11 for every Linux container (pc-containerd mounts it at /run/pc-x11): Xwayland, xwayland-satellite,
 # xkbcomp and dbus-daemon with their own libraries, built by packages/apps/PcWayland/x11/build_bundle.sh.
 PC_X11_BUNDLE ?= out/pc-x11

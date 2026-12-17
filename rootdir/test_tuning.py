@@ -21,10 +21,22 @@ class ZramTest(unittest.TestCase):
         self.assertEqual(FSTAB, [["/dev/block/zram0", "none", "swap", "defaults", "zramsize=50%"]])
 
     def test_init_turns_it_on_from_the_installed_fstab(self):
-        self.assertEqual(block("on post-fs-data"),
+        self.assertEqual(block("on post-fs-data").splitlines()[-1],
                          "    swapon_all /vendor/etc/fstab.zram.${persist.sys.pc.zram:-auto}")
         for mode in ("auto", "25", "50"):
             self.assertIn("rootdir/fstab.zram.%s:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.zram.%s" % (mode, mode), MK)
+
+    def test_custom_goes_through_the_same_swapon_all(self):
+        # A block with a property condition on post-fs-data never runs: init checks it before
+        # load_persist_props (#326).
+        self.assertNotIn("on post-fs-data &&", RC)
+        self.assertEqual(RC.count("\n    swapon_all "), 1)
+        self.assertIn('    write /data/vendor/fstab.zram.custom "/dev/block/zram0 none swap defaults '
+                      'zramsize=${persist.sys.pc.zram_percent:-50}%"\n    swapon_all', RC)
+        bp = (ROOT / "Android.bp").read_text()
+        self.assertIn('installed_location: "etc/fstab.zram.custom"', bp)
+        self.assertIn('symlink_target: "/data/vendor/fstab.zram.custom"', bp)
+        self.assertIn("PRODUCT_PACKAGES += pc_fstab_zram_custom", MK)
 
     def test_vold_fstab_is_left_as_it_is(self):
         self.assertNotIn("zram", (ROOT / "fstab.pc").read_text())
