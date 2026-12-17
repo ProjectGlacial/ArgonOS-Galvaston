@@ -703,7 +703,7 @@ The volume buttons of the Intel HID 5-button array (Surface Go and Pro, other ta
 `kernel/patches/0009` reports the release the firmware sends instead of a whole key stroke on the press,
 once the array has sent a release, and lets the keys go before a suspend (#63).
 
-The power button of that array is reported the same way (`kernel/patches/0058`): the key stays down until the
+The power button of that array is reported the same way (`kernel/patches/0059`): the key stays down until the
 release the firmware sends (0xcf), so a long press opens what Settings sets for it (the power menu, the
 assistant) instead of sleeping the PC like a short one. Before, KEY_POWER went down and up within microseconds
 however long the button was held. The first press after a start is still a whole stroke, as for the volume buttons.
