@@ -1,0 +1,16 @@
+# The CPU list ARM apps read as /proc/cpuinfo, with every CPU of this PC (pc-arm-cpuinfo.sh, issue #402). The ARM
+# translators' fixed lists name 2 (arm64) or 4 (32-bit ARM) CPUs while sysfs shows them all, and the cpuinfo library
+# in TensorFlow Lite and LiteRT crashed on that (TikTok). post-fs-data runs after init.rc switched to the default
+# mount namespace, so the binds reach zygote and every app, which starts later. Installed only with the
+# translators (device.mk, vendor/pc-ndk-local).
+on post-fs-data
+    mkdir /dev/pc-arm-cpuinfo 0755 root root
+    exec_start pc_arm_cpuinfo
+    mount none /dev/pc-arm-cpuinfo/cpuinfo.arm64.txt /system/etc/berberis/cpuinfo.arm64.txt bind
+    mount none /dev/pc-arm-cpuinfo/cpuinfo.arm /system/lib/arm/cpuinfo bind
+
+service pc_arm_cpuinfo /system_ext/bin/pc-arm-cpuinfo.sh
+    user root
+    group root
+    oneshot
+    disabled

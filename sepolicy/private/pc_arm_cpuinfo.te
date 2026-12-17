@@ -1,0 +1,32 @@
+# pc-arm-cpuinfo.sh (rootdir/, issue #402): writes the ARM translators' /proc/cpuinfo lists again with every CPU of
+# this PC into /dev/pc-arm-cpuinfo; init binds them over the translators' files before zygote (pc-arm-cpuinfo.rc).
+# A platform domain: it reads files on /system, which Treble forbids to vendor domains.
+type pc_arm_cpuinfo, domain, coredomain;
+type pc_arm_cpuinfo_exec, system_file_type, exec_type, file_type;
+# /dev/pc-arm-cpuinfo and the lists in it.
+type pc_arm_cpuinfo_file, file_type;
+
+init_daemon_domain(pc_arm_cpuinfo)
+
+allow pc_arm_cpuinfo shell_exec:file rx_file_perms;
+allow pc_arm_cpuinfo toolbox_exec:file rx_file_perms;
+allow pc_arm_cpuinfo kmsg_device:chr_file w_file_perms;
+
+# The translators' lists: /system/etc/berberis/cpuinfo.arm64.txt and Houdini's /system/lib/arm/cpuinfo.
+allow pc_arm_cpuinfo { system_file system_lib_file }:dir r_dir_perms;
+allow pc_arm_cpuinfo { system_file system_lib_file }:file r_file_perms;
+# /sys/devices/system/cpu/present
+r_dir_file(pc_arm_cpuinfo, sysfs_devices_system_cpu)
+
+allow pc_arm_cpuinfo device:dir search;
+allow pc_arm_cpuinfo pc_arm_cpuinfo_file:dir rw_dir_perms;
+allow pc_arm_cpuinfo pc_arm_cpuinfo_file:file create_file_perms;
+
+# init makes the folder and binds the lists over the translators' files (only init may mount on /system files).
+allow init pc_arm_cpuinfo_file:dir { create search getattr setattr relabelto };
+allow init pc_arm_cpuinfo_file:file getattr;
+allow init { system_file system_lib_file }:file mounton;
+
+# The translator opens the list inside each app process, and inside ARM programs run from adb shell. The SDK
+# sandbox stays out (AOSP's neverallows on sdk_sandbox_all).
+allow { appdomain -sdk_sandbox_all shell } pc_arm_cpuinfo_file:file r_file_perms;

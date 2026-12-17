@@ -559,6 +559,13 @@ PRODUCT_COPY_FILES += \
 # which ndk_translation.mk requires). Proprietary, so they live in the local vendor/pc-ndk-local (never pushed):
 # builds without it simply have no ARM translation.
 $(call inherit-product-if-exists, vendor/pc-ndk-local/ndk_translation.mk)
+# The translators' /proc/cpuinfo lists written again at boot with every CPU of the PC (rootdir/pc-arm-cpuinfo.sh,
+# #402): with 2 or 4 CPUs there while sysfs shows them all, the cpuinfo library of TensorFlow Lite crashed apps.
+ifneq ($(wildcard vendor/pc-ndk-local/ndk_translation.mk),)
+PRODUCT_COPY_FILES += \
+    device/pc/pc_x86_64/rootdir/pc-arm-cpuinfo.sh:$(TARGET_COPY_OUT_SYSTEM_EXT)/bin/pc-arm-cpuinfo.sh \
+    device/pc/pc_x86_64/rootdir/pc-arm-cpuinfo.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/pc-arm-cpuinfo.rc
+endif
 
 # CapivaRDP, the RDP client (br.com.capivapp.rdpclient), in both editions. Gradle and NDK build, so it comes as
 # the owner's signed APK in the local vendor/capivapp (never pushed): builds without it simply lack the app.
