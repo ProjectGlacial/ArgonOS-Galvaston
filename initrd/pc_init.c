@@ -4,8 +4,8 @@
  * GRUB loads the kernel and this initrd from the install folder. pc-init finds the partition that
  * holds the folder, mounts the system (system.img through a loop device, or the extracted system/
  * folder) as the Android root, mounts the user data (data.img, the userdata/ folder, or RAM for the
- * live ISO) on its /data, switch_roots into it, prepares what Android's first stage would and runs
- * `init selinux_setup`.
+ * live ISO) on its /data and the install folder's metadata (metadata.img or the metadata/ folder) on its /metadata,
+ * switch_roots into it, prepares what Android's first stage would and runs `init selinux_setup`.
  *
  * Kernel command line:
  *   pc.src=DIR      install folder, relative to the partition root (default: lineage)
@@ -85,6 +85,11 @@
 #define PERSIST_ASK_SECONDS 60
 #define EXT4_BLOCK 4096
 #define EXT4_IOC_RESIZE_FS _IOW('f', 16, uint64_t)
+/* /metadata on a file system that keeps no owners or SELinux labels: an ext4 image in the install folder, made from
+ * this template (build_iso.py, in PERSIST_TEMPLATE's format) on the first boot that needs one. */
+#define METADATA_IMAGE "metadata.img"
+#define METADATA_TEMPLATE "/persist/metadata.pcx"
+#define METADATA_FLAGS (MS_NOSUID | MS_NODEV | MS_NOATIME)
 
 /* ---- options --------------------------------------------------------------------------- */
 
@@ -186,14 +191,18 @@ static void find_data(const char *root, const struct options *o, struct plan *p)
 		snprintf(p->data, sizeof p->data, "%s/userdata", o->src);
 }
 
-/* /metadata (apexd sessions, boot reasons): RAM for the live ISO, else the metadata/ folder, which
- * an update keeps like userdata/. */
-static void find_metadata(const struct options *o, struct plan *p)
+/* /metadata (apexd sessions, boot reasons, aconfig flags): RAM for the live ISO, else metadata.img if present (an
+ * install on FAT, exFAT or NTFS), else the metadata/ folder. An update keeps both, like the user data. */
+static void find_metadata(const char *root, const struct options *o, struct plan *p)
 {
-	p->metadata_kind = o->live ? "tmpfs" : "dir";
-	snprintf(p->metadata, sizeof p->metadata, "%s/metadata", o->src);
+	char path[PATH_MAX * 2];
+	snprintf(p->metadata, sizeof p->metadata, "%s/" METADATA_IMAGE, o->src);
+	snprintf(path, sizeof path, "%s/%s", root, p->metadata);
+	p->metadata_kind = o->live ? "tmpfs" : is_file(path) ? "img" : "dir";
 	if (o->live)
 		p->metadata[0] = 0;
+	if (!strcmp(p->metadata_kind, "dir"))
+		snprintf(p->metadata, sizeof p->metadata, "%s/metadata", o->src);
 	/* /metadata/pc-logs keeps the logs of the last boots; in RAM they would die with a PC that
 	 * freezes before anyone can save them. */
 	p->logs = o->live ? LIVE_LOGS : "";
@@ -266,7 +275,7 @@ static int make_plan(const char *root, const struct options *o, struct plan *p)
 	if (!has_id_file(root, o) || find_system(root, o, p))
 		return -1;
 	find_data(root, o, p);
-	find_metadata(o, p);
+	find_metadata(root, o, p);
 	find_addons(root, o, p);
 	return 0;
 }
@@ -1377,15 +1386,14 @@ static int read_exact(int fd, void *buf, size_t len)
 	return 0;
 }
 
-/* The template: PERSIST_MAGIC, its size (u64), then (offset u64, length u32, bytes) records up to a
- * zero length. Everything not in a record is zero. */
-static int write_template(int out)
+/* A template: PERSIST_MAGIC, the file system's size (u64, returned in size), then (offset u64, length u32, bytes)
+ * records up to a zero length. Everything not in a record is zero. */
+static int write_template(const char *template, int out, uint64_t *size)
 {
-	int in = open(PERSIST_TEMPLATE, O_RDONLY | O_CLOEXEC);
+	int in = open(template, O_RDONLY | O_CLOEXEC);
 	char magic[4];
-	uint64_t size;
 	int ok = in >= 0 && !read_exact(in, magic, sizeof magic) && !memcmp(magic, PERSIST_MAGIC, 4) &&
-		 !read_exact(in, &size, sizeof size);
+		 !read_exact(in, size, sizeof *size);
 	static char buf[1 << 20];
 	for (;;) {
 		uint64_t off;
@@ -1420,7 +1428,9 @@ static int create_persist_image(void)
 	mkdir(SRC_MOUNT "/" PERSIST_DIR, 0755);
 	const char *tmp = PERSIST_IMAGE ".tmp";
 	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-	int ok = fd >= 0 && !write_template(fd) && !ftruncate(fd, (off_t)size) && !fsync(fd);
+	uint64_t template_size;
+	int ok = fd >= 0 && !write_template(PERSIST_TEMPLATE, fd, &template_size) && !ftruncate(fd, (off_t)size) &&
+		 !fsync(fd);
 	int err = errno;
 	if (fd >= 0)
 		close(fd);
@@ -1482,6 +1492,131 @@ static int mount_data(const struct options *o, struct plan *p)
 	if (o->live && o->persist)
 		sleep(5);
 	return mount_kind(p->data_kind, p->root, p->data, ANDROID_ROOT "/data", MS_NOSUID | MS_NODEV | MS_NOATIME);
+}
+
+/* ---- /metadata where the install folder keeps no owners -------------------------------------- */
+
+/* Android's init gives the folders of /metadata owners and SELinux labels (/metadata/aconfig is root:system 0775).
+ * FAT and exFAT keep no owners: the chown failed, aconfigd could not set up its flags, system_server died at every
+ * start and the boot stayed on the animation (#410). NTFS (ntfs3) keeps owners but no SELinux labels. On those
+ * /metadata is an ext4 image in the install folder, as /data is (data.img): the installer makes it, and pc-init on
+ * the first boot of an install that has none. When it cannot be made or mounted, /metadata is RAM for that boot, as
+ * on the live ISO: nothing Android needs to keep across boots lives there (no metadata encryption, fstab.pc; the
+ * keys of encrypted data are in /data), and what is ours stays in the folder (PERSISTENT_PIECES). */
+#define EXFAT_SUPER_MAGIC 0x2011bab0
+#define NTFS3_SUPER_MAGIC 0x7366746e
+#define FUSE_SUPER_MAGIC 0x65735546
+
+static const unsigned long OWNERLESS_FS[] = { FAT_SUPER_MAGIC, EXFAT_SUPER_MAGIC, NTFS3_SUPER_MAGIC, FUSE_SUPER_MAGIC };
+
+static int is_ownerless_fs(const char *path)
+{
+	struct statfs st;
+	if (statfs(path, &st))
+		return 0;
+	for (size_t i = 0; i < sizeof OWNERLESS_FS / sizeof *OWNERLESS_FS; i++)
+		if ((unsigned long)st.f_type == OWNERLESS_FS[i])
+			return 1;
+	return 0;
+}
+
+/* Written as .tmp and renamed at the end, so a power cut leaves no half image. */
+static int create_metadata_image(const char *image)
+{
+	char tmp[PATH_MAX * 3];
+	snprintf(tmp, sizeof tmp, "%s.tmp", image);
+	uint64_t size = 0;
+	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	int ok = fd >= 0 && !write_template(METADATA_TEMPLATE, fd, &size) && !ftruncate(fd, (off_t)size) && !fsync(fd);
+	int err = errno;
+	if (fd >= 0)
+		close(fd);
+	ok = ok && !rename(tmp, image);
+	if (ok) {
+		say("created %s", image);
+		return 0;
+	}
+	unlink(tmp);
+	say("cannot create %s: %s", image, strerror(err));
+	return -1;
+}
+
+static void use_ram_metadata(struct plan *p)
+{
+	say("/metadata is in RAM on this boot");
+	p->metadata_kind = "tmpfs";
+	p->metadata[0] = 0;
+}
+
+/* The metadata/ folder on a file system without owners gives way to metadata.img, made here. */
+static void move_metadata_to_image(const struct options *o, struct plan *p)
+{
+	char folder[PATH_MAX * 2], image[PATH_MAX * 2];
+	snprintf(folder, sizeof folder, "%s/%s", p->root, o->src);
+	if (strcmp(p->metadata_kind, "dir") || !is_ownerless_fs(folder))
+		return;
+	snprintf(image, sizeof image, "%s/%s/" METADATA_IMAGE, p->root, o->src);
+	if (create_metadata_image(image)) {
+		use_ram_metadata(p);
+		return;
+	}
+	p->metadata_kind = "img";
+	snprintf(p->metadata, sizeof p->metadata, "%s/" METADATA_IMAGE, o->src);
+}
+
+/* What stays in the folder's metadata/, where Windows and the installer reach it, when /metadata is not that folder:
+ * the boot logs and the firmware downloaded on this PC, bound from there. */
+static const char *const PERSISTENT_PIECES[] = { "pc-logs", "pc-firmware" };
+#define ENCRYPT_MARKER "pc-encrypt"
+
+/* The installer writes the person's choice to encrypt new data into the folder (pc-crypto.sh reads it on the first
+ * start); the folder's marker, or its absence, is the one that counts. */
+static void copy_encrypt_marker(const char *folder)
+{
+	char from[PATH_MAX * 3];
+	const char *to = ANDROID_ROOT "/metadata/" ENCRYPT_MARKER;
+	snprintf(from, sizeof from, "%s/" ENCRYPT_MARKER, folder);
+	if (!is_file(from)) {
+		unlink(to);
+		return;
+	}
+	int fd = open(to, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+	if (fd < 0) {
+		say("cannot copy the encryption choice to /metadata: %s", strerror(errno));
+		return;
+	}
+	close(fd);
+}
+
+static void keep_pieces_in_folder(const struct options *o, const struct plan *p)
+{
+	char folder[PATH_MAX * 2];
+	snprintf(folder, sizeof folder, "%s/%s/metadata", p->root, o->src);
+	mkdir(folder, 0755);
+	for (size_t i = 0; i < sizeof PERSISTENT_PIECES / sizeof *PERSISTENT_PIECES; i++) {
+		char from[PATH_MAX * 3], to[PATH_MAX];
+		snprintf(from, sizeof from, "%s/%s", folder, PERSISTENT_PIECES[i]);
+		snprintf(to, sizeof to, ANDROID_ROOT "/metadata/%s", PERSISTENT_PIECES[i]);
+		mkdir(from, 0700);
+		mkdir(to, 0700);
+		if (mount(from, to, NULL, MS_BIND, NULL))
+			say("cannot keep %s in the install folder: %s", PERSISTENT_PIECES[i], strerror(errno));
+	}
+	copy_encrypt_marker(folder);
+}
+
+static void mount_metadata(const struct options *o, struct plan *p)
+{
+	move_metadata_to_image(o, p);
+	int failed = mount_kind(p->metadata_kind, p->root, p->metadata, ANDROID_ROOT "/metadata", METADATA_FLAGS);
+	if (failed && !strcmp(p->metadata_kind, "img")) {
+		use_ram_metadata(p);
+		failed = mount_ram(NULL, ANDROID_ROOT "/metadata", METADATA_FLAGS);
+	}
+	if (failed)
+		say("cannot mount /metadata");
+	if (!o->live && strcmp(p->metadata_kind, "dir"))
+		keep_pieces_in_folder(o, p);
 }
 
 /* ---- APEXes decompressed for another system --------------------------------------------- */
@@ -2221,8 +2356,7 @@ static int stage1(void)
 	if (mount_data(&o, &p))
 		halt_with("cannot mount the user data");
 	drop_stale_decompressed_apexes();
-	if (mount_kind(p.metadata_kind, p.root, p.metadata, ANDROID_ROOT "/metadata", MS_NOSUID | MS_NODEV | MS_NOATIME))
-		say("cannot mount /metadata");
+	mount_metadata(&o, &p);
 	/* /metadata is root's and open to everyone, as Android makes it: aconfigd runs as system and reads its flags from
 	 * /metadata/aconfig. Installers up to 20261210-0952 made an encrypted install's metadata/ folder 0700 (pc-installd
 	 * runs with init's umask 077), and system_server then died at every boot without its flags (#275). */
@@ -2230,8 +2364,8 @@ static int stage1(void)
 		say("cannot open /metadata to system: %s", strerror(errno));
 	keep_live_logs(&p);
 	start_kernel_log();
-	say("system %s (%s), data %s (%s), %d add-ons; starting Android", p.system, p.system_kind, p.data,
-	    p.data_kind, p.addon_count);
+	say("system %s (%s), data %s (%s), metadata %s (%s), %d add-ons; starting Android", p.system, p.system_kind,
+	    p.data, p.data_kind, p.metadata, p.metadata_kind, p.addon_count);
 
 	if (is_first_start(updated, cmdline))
 		show_first_start(strstr(cmdline, " quiet") != NULL);
