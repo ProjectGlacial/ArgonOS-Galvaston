@@ -348,7 +348,11 @@ Kernel command line: `pc.src=<folder>` (default `lineage`), `pc.live=1` (data in
 `pc.previous=1` (boot the previous system), `pc.id=<id>` (only a folder holding `install-<id>.id`; the
 live ISO uses `pc.id=live`, so a USB stick and an installed system never boot each other), plus `androidboot.hardware=pc` and
 `firmware_class.path=/vendor/firmware`, `printk.devkmsg=on` (init and apexd lines are not rate limited). The system image or folder must live on a Linux file system
-(ext4, f2fs, btrfs) when extracted; on NTFS/exFAT use `system.img` and `data.img`.
+(ext4, f2fs, btrfs) when extracted; on NTFS/exFAT/FAT32 use `system.img` and `data.img`. There `/metadata` is
+`metadata.img` too (64 MB ext4, #410): those file systems keep no owners or SELinux labels, and Android's init needs both
+there. The installer makes it, and pc-init makes it on the first boot of an install without one (from
+`persist/metadata.pcx` in the initrd; when that fails, `/metadata` is RAM for that boot). `metadata/pc-logs` and
+`metadata/pc-firmware` stay in the folder, bound into it, and `metadata/pc-encrypt` is copied in.
 
 ### Persistent live USB
 

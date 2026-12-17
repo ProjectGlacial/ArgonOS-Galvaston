@@ -392,22 +392,25 @@ PERSIST_TEMPLATE = 'persist/userdata.pcx'
 PERSIST_FS_BYTES = 256 << 20
 PERSIST_BLOCK = 4096
 PERSIST_RECORD_MAX = 1 << 20
+# /metadata of an install on FAT, exFAT or NTFS (pc-init's METADATA_TEMPLATE): pc-init makes metadata.img from it, at
+# this size, when the install folder has none (#410). Pixels have 16 MB of /metadata.
+METADATA_TEMPLATE = 'persist/metadata.pcx'
+METADATA_FS_BYTES = 64 << 20
 
 
-def persist_template(work):
-    """The template's bytes: b'PCX1', the size (u64), then (offset u64, length u32, bytes) for each run of
+def ext4_template(work, size, options):
+    """A template's bytes: b'PCX1', the size (u64), then (offset u64, length u32, bytes) for each run of
     non-zero blocks, up to a zero length. pc-init writes the records into a new file and leaves the rest
     as zeros."""
-    img = work / 'persist.ext4'
+    img = work / 'template.ext4'
     with open(img, 'wb') as f:
-        f.truncate(PERSIST_FS_BYTES)
+        f.truncate(size)
     subprocess.run(['mke2fs', '-q', '-F', '-t', 'ext4', '-b', str(PERSIST_BLOCK), '-i', '16384', '-I', '256',
-                    '-L', 'data', '-O', 'encrypt', '-E', 'lazy_itable_init=1,lazy_journal_init=1', str(img)],
-                   check=True)
+                    *options, '-E', 'lazy_itable_init=1,lazy_journal_init=1', str(img)], check=True)
     data = img.read_bytes()
     img.unlink()
     zero = bytes(PERSIST_BLOCK)
-    out = [b'PCX1', struct.pack('<Q', PERSIST_FS_BYTES)]
+    out = [b'PCX1', struct.pack('<Q', size)]
     runs, start = [], None
     for off in range(0, len(data), PERSIST_BLOCK):
         is_data = data[off:off + PERSIST_BLOCK] != zero
@@ -424,9 +427,18 @@ def persist_template(work):
     return b''.join(out)
 
 
+def persist_template(work):
+    return ext4_template(work, PERSIST_FS_BYTES, ['-L', 'data', '-O', 'encrypt'])
+
+
+def metadata_template(work):
+    return ext4_template(work, METADATA_FS_BYTES, ['-L', 'metadata'])
+
+
 def build_initrd(out, work):
     """initrd.img: a gzip'd newc cpio with the static pc-init as /pc-init and a one-line /init script that runs
-    it, the update screen's images in /update (initrd/update_screen.py) and the persistent data's template.
+    it, the update screen's images in /update (initrd/update_screen.py) and the templates of the persistent data and
+    of metadata.img.
 
     /init is a script on purpose: Ventoy 1.1.19 takes any kernel whose version text holds "android.google" (the
     compiler's URL) for Android-x86 and runs `sed -i` on /init to add a line after its first one. That line goes
@@ -436,13 +448,15 @@ def build_initrd(out, work):
     root.mkdir()
     (root / PERSIST_TEMPLATE).parent.mkdir()
     (root / PERSIST_TEMPLATE).write_bytes(persist_template(work))
+    (root / METADATA_TEMPLATE).write_bytes(metadata_template(work))
     subprocess.run(['cc', '-static', '-O2', '-Wall', '-Wextra', '-Werror', '-o', str(root / 'pc-init'),
                     str(HERE.parent / 'initrd/pc_init.c')], check=True)
     (root / 'init').write_text('#!/pc-init\n')
     (root / 'init').chmod(0o755)
     sys.path.insert(0, str(HERE.parent / 'initrd'))
     from update_screen import write_assets  # noqa: E402 (PIL is only needed here)
-    names = ['init', 'pc-init', 'update'] + write_assets(root / 'update') + [str(Path(PERSIST_TEMPLATE).parent), PERSIST_TEMPLATE]
+    templates = [str(Path(PERSIST_TEMPLATE).parent), PERSIST_TEMPLATE, METADATA_TEMPLATE]
+    names = ['init', 'pc-init', 'update'] + write_assets(root / 'update') + templates
     cpio = subprocess.run(['cpio', '-o', '-H', 'newc', '--quiet'], cwd=root, input=''.join(
         f'{name}\n' for name in names).encode(), capture_output=True, check=True).stdout
     out.write_bytes(gzip.compress(cpio))
