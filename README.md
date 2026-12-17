@@ -1193,7 +1193,10 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   installed in `/vendor/etc/licenses/cypress-bt/`). `kernel/patches/0040` (brcmfmac DMI quirk) and `0041` (btbcm
   board name from the DMI) make the two drivers ask for those names, and only on that board: other BCM43455 and
   BCM4345C0 machines keep their own NVRAM (EFI or a file) and patch. Without the NVRAM brcmfmac stops with
-  `HT Avail timeout` and there is no `wlan0` (#294).
+  `HT Avail timeout` and there is no `wlan0` (#294). The first Flex10 (BCM43241B4 on SDIO, Bay Trail) has no NVRAM
+  either, not even in EFI, and its DMI strings (`To be filled by O.E.M.`, board `Aptio CRB`) give a name with spaces:
+  `kernel/patches/0060` points it, by those strings plus BIOS `5.6.5` of `03/28/2014`, at linux-firmware's
+  `brcmfmac43241b4-sdio.Advantech-MICA-071.txt` (same chip, 37.4 MHz crystal), so nothing of its own is shipped (#407).
   **Broadcom Bluetooth patches** (`.hcd`): a Broadcom combo chip with no patch in `/vendor/firmware/brcm` works as
   Low Energy only (classic scan finds nothing). linux-firmware has only `BCM-0a5c-6410.hcd`. The MateBook HZ-W19's
   BCM4356A2 (USB `0a5c:6420`, #322) needs `BCM4356A2-0a5c-6420.hcd` (build 0293). Broadcom's WIDCOMM license lets the
