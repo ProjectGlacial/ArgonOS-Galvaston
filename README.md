@@ -1484,6 +1484,13 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   gives its planes back before a new monitor turns on. A commit with layers on planes that fails makes the GPU compose
   the whole next frame at once. A screen of another GPU than the renderer never uses overlay planes. `0` keeps the
   primary and cursor planes everywhere, `1` (drm_hwcomposer's default) uses overlay planes on every display.
+  **Cursor plane** (`vendor.hwc.drm.cursor_plane`, #279): the pointer goes on the display's cursor plane, except on
+  AMD GPUs whose display engine is DCE 8 under amdgpu (Kaveri, Kabini, Mullins, Bonaire, Hawaii): their cursor plane
+  draws the pointer with artifacts, so the GPU draws the pointer with the other layers. `drm_hwcomposer` asks amdgpu
+  for the GPU family at start (CI or KV are DCE 8, no other family is) and logs it under `logcat -s drmhwc` ("the
+  cursor plane draws the pointer badly on this display engine"). To test, as root:
+  `setprop vendor.hwc.drm.cursor_plane 0` never uses the cursor plane, `1` always does where the driver has one, and
+  `auto` or `""` (the default) follows the DCE 8 rule. It applies from the next frame.
 - **Wake-ups**: `rootdir/pc-wakeup.sh` stops touchpads, touch screens, IIO sensors and the sensor hub behind them
   (light and proximity sensors woke a PC from S3 by themselves), USB devices that are not keyboards and wired network
   cards from waking a sleeping PC; a closed laptop wakes only from the power button or lid.
