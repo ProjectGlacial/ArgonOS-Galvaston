@@ -703,6 +703,11 @@ The volume buttons of the Intel HID 5-button array (Surface Go and Pro, other ta
 `kernel/patches/0009` reports the release the firmware sends instead of a whole key stroke on the press,
 once the array has sent a release, and lets the keys go before a suspend (#63).
 
+The power button of that array is reported the same way (`kernel/patches/0058`): the key stays down until the
+release the firmware sends (0xcf), so a long press opens what Settings sets for it (the power menu, the
+assistant) instead of sleeping the PC like a short one. Before, KEY_POWER went down and up within microseconds
+however long the button was held. The first press after a start is still a whole stroke, as for the volume buttons.
+
 Surface keyboard covers (Type Cover) are classified as alphabetic keyboards by a patch in
 `patches/frameworks/native`; the kernel's Intel VMD is built in (`CONFIG_VMD`), so the initrd finds an NVMe
 disk behind Intel RST on Surface, Dell and HP laptops. The Go 2 and Go 4 accelerometer and light sensor
