@@ -7,8 +7,15 @@ screen hangs off an NVIDIA card (the MacBookPro10,1, where the gmux switch puts 
 the GK107) the composer found no display and ran headless: a black screen. nv50 and newer
 display engines support it; dispnv04 (pre-nv50) still clears DRIVER_ATOMIC itself, so those
 cards keep the legacy path. nouveau.atomic=0 still turns it off.
+
+A GPU without outputs has no atomic display either: the NVIDIA card of an Optimus laptop
+(a TU117 "3D controller" in a Lenovo IdeaPad Flex 5, #357) gets no CRTC and keeps
+nouveau_mode_config_funcs, which has no atomic_commit. With DRIVER_ATOMIC on, the fbdev
+client's first commit in nouveau_drm_probe() called that NULL pointer ("BUG: kernel NULL
+pointer dereference ... RIP: 0010:0x0" under drm_atomic_commit), in ueventd while it loaded
+the module, and the boot hung on the pc-init screen. DRIVER_ATOMIC is now cleared when the
+display has no atomic_commit, which keeps such a card on the legacy path as upstream does.
 ---
-diff --git a/drivers/gpu/drm/nouveau/nouveau_drm.c b/drivers/gpu/drm/nouveau/nouveau_drm.c
 --- a/drivers/gpu/drm/nouveau/nouveau_drm.c
 +++ b/drivers/gpu/drm/nouveau/nouveau_drm.c
 @@ -103,8 +103,8 @@
@@ -22,3 +29,19 @@ diff --git a/drivers/gpu/drm/nouveau/nouveau_drm.c b/drivers/gpu/drm/nouveau/nou
  module_param_named(atomic, nouveau_atomic, int, 0400);
  
  MODULE_PARM_DESC(runpm, "disable (0), force enable (1), optimus only default (-1)");
+@@ -669,6 +669,15 @@
+ 	if (ret)
+ 		goto fail_dispctor;
+ 
++	/*
++	 * Atomic modesetting needs a display engine that commits: a GPU without
++	 * outputs (the NVIDIA card of an Optimus laptop) keeps the mode config
++	 * functions without atomic_commit, and the fbdev client's first commit
++	 * would call a NULL pointer.
++	 */
++	if (!dev->mode_config.funcs->atomic_commit)
++		dev->driver_features &= ~DRIVER_ATOMIC;
++
+ 	if (dev->mode_config.num_crtc) {
+ 		ret = nouveau_display_init(dev, false, false);
+ 		if (ret)
