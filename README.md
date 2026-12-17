@@ -1784,7 +1784,11 @@ Notes:
   stopped after "Preparing the system": black screen, or "Display output is not active". Both draw in software
   now ([Software graphics](#software-graphics)). Checked in QEMU with the same machine as Proxmox (q35, OVMF,
   `-device VGA` and `-device virtio-vga`) on 20261214-1847 with the new libraries put in by hand; not confirmed
-  on Proxmox yet. "VirtIO-GPU (virgl)" with 3D is faster where the host has a GPU.
+  on Proxmox yet. "VirtIO-GPU (virgl)" with 3D is faster where the host has a GPU. On 20261216-1607 the live ISO
+  and the install worked, but the installed system stopped in `pc-init` on a screen of garbled console text,
+  with every display and with safe graphics: Proxmox puts the disk on a virtio-scsi controller, whose driver was
+  a module, and `pc-init` loads no modules, so it found no disk ("install folder not found on any disk"). The
+  live ISO starts from the IDE/SATA CD drive, which is built in. `kernel/pc.config` now builds `SCSI_VIRTIO` in.
 - **VirtualBox** (#211): not tested. With 3D acceleration on, VMSVGA uses the same drivers as VMware (vmwgfx and
   svga). With 3D off it should draw in software ([Software graphics](#software-graphics)), slowly.
 - USB webcams: on a PC with a Radeon (model not given), the preview and photos work on 20261130-0804 with `/dev/video*`
