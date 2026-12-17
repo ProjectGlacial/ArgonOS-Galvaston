@@ -3,3 +3,7 @@
 
 # First-run setup: settings carried over from the live session (pc_setup.te).
 /data/misc/pc-setup(/.*)?    u:object_r:pc_setup_data_file:s0
+
+# The CPU list ARM apps read as /proc/cpuinfo (rootdir/pc-arm-cpuinfo.sh, pc_arm_cpuinfo.te).
+/(system_ext|system/system_ext)/bin/pc-arm-cpuinfo\.sh    u:object_r:pc_arm_cpuinfo_exec:s0
+/dev/pc-arm-cpuinfo(/.*)?    u:object_r:pc_arm_cpuinfo_file:s0

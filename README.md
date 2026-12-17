@@ -2457,6 +2457,17 @@ an image never announces the 32-bit ARM ABIs without the bridge behind them. Hou
 binary; its source repository ships it without a license file or redistribution terms, so it is never put in
 git and stays in the local-only folder, like libndk_translation.
 
+**The CPU list ARM apps see** (#402). Both translators answer `/proc/cpuinfo` with a fixed file:
+`/system/etc/berberis/cpuinfo.arm64.txt` (2 CPUs) for arm64 and Houdini's `/system/lib/arm/cpuinfo` (4 CPUs) for
+32-bit ARM. `/sys/devices/system/cpu` is not translated, so apps see every real CPU there. The cpuinfo library that
+TensorFlow Lite, LiteRT and XNNPack use reads both, and when CPUs in sysfs are missing from `/proc/cpuinfo` it counts
+no L2 cache and then writes one: TikTok crashed with a NULL write in `cpuinfo_arm_linux_init` a few seconds after
+start. `rootdir/pc-arm-cpuinfo.sh` (domain `pc_arm_cpuinfo`, `sepolicy/private`) writes both files again at
+`post-fs-data` into `/dev/pc-arm-cpuinfo`, with the CPUs of `/sys/devices/system/cpu/present`, each entry a copy of
+the file's first one with its CPU number, and the file's header and footer kept; `pc-arm-cpuinfo.rc` then binds them
+over the originals, before zygote starts. Both are installed only when `vendor/pc-ndk-local` is there. To check on
+a running system: `adb shell grep -c ^processor /system/etc/berberis/cpuinfo.arm64.txt` gives the PC's CPU count.
+
 **Old apps** that target an SDK below 24 install only after the user turns on **Settings > System > Install
 old apps** (off by default). The switch writes `Settings.Global` `pc_allow_old_apps` (Settings `pc`,
 `PcAllowOldAppsPreferenceController` in `BootLogPreferenceController.kt`), and the package manager (`InstallPackageHelper`, frameworks/base `pc`)
