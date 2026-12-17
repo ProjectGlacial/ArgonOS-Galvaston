@@ -1,0 +1,138 @@
+From: LineageOS for PCs (issue #340)
+Subject: [PATCH] drm/nouveau/fifo: reset an engine that timed out even if it left the channel
+
+A CTXSW_TIMEOUT starts recovery from the engine:
+gf100_fifo_intr_ctxsw_timeout() triggers an MMU fault on the engine and
+gf100_fifo_mmu_fault_recover() then calls nvkm_runl_rc_engn(), and
+gv100_fifo_intr_ctxsw_timeout() calls it directly. That flags the
+channel group the engine is on, and nvkm_runl_rc() runs later from a
+work item. There it reads the engine status again and resets the engine
+only if the engine is still on a channel group that is being recovered.
+
+A context switch timeout usually fires in the middle of a switch
+(ENGN_STATUS with chsw, save and load set). Recovery picks the outgoing
+or the incoming channel from that status, and by the time the work item
+reads it again the switch may have gone on to the other channel, or the
+engine may report no channel at all. The engine that hung is then left
+as it was: the next channel scheduled on it can time out as well, and
+the recovery repeats on unrelated channels.
+
+Remember in nvkm_runl_rc_engn() that the engine itself timed out, and
+reset it in nvkm_runl_rc() whatever channel it reports by then. Print
+the result of a reset that follows a timeout, so the log tells whether
+the engine was reset, and print a failed FECS pipeline halt in
+gf100_gr_reset() with its error code instead of a bare WARN_ON().
+
+Other resets are unchanged: an engine still on a channel group in
+recovery is reset as before, and nothing is printed for it.
+---
+diff --git a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/runl.c b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/runl.c
+index 209252105..c8073036a 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/runl.c
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/runl.c
+@@ -62,8 +62,8 @@ nvkm_runl_rc(struct nvkm_runl *runl)
+ 	struct nvkm_chan *chan, *ctmp;
+ 	struct nvkm_engn *engn;
+ 	unsigned long flags;
+-	int rc, state, i;
+-	bool reset;
++	int rc, state, i, ret;
++	bool reset, timeout;
+ 
+ 	/* Runlist is blocked before scheduling recovery - fetch count. */
+ 	BUG_ON(!mutex_is_locked(&runl->mutex));
+@@ -97,24 +97,38 @@ nvkm_runl_rc(struct nvkm_runl *runl)
+ 		}
+ 	}
+ 
+-	/* Look for engines that are still on flagged channel groups - reset them. */
++	/* Look for engines that are still on flagged channel groups, or that
++	 * timed out themselves - reset them.
++	 *
++	 * An engine that timed out is reset even when it is no longer on the
++	 * channel group being recovered: the engine status is read again here,
++	 * after the recovery started, and a context switch that was in flight
++	 * when the timeout fired may have moved it to another channel, or to
++	 * none, while its own state is still the one that hung.
++	 */
+ 	nvkm_runl_foreach_engn_cond(engn, runl, engn->func->cxid) {
++		timeout = atomic_xchg(&engn->rc_reset, 0);
++		reset = false;
++
+ 		cgrp = nvkm_engn_cgrp_get(engn, &flags);
+-		if (!cgrp) {
+-			ENGN_DEBUG(engn, "cxid not valid");
+-			continue;
++		if (cgrp) {
++			reset = atomic_read(&cgrp->rc) == NVKM_CGRP_RC_RUNNING;
++			nvkm_cgrp_put(&cgrp, flags);
+ 		}
+ 
+-		reset = atomic_read(&cgrp->rc) == NVKM_CGRP_RC_RUNNING;
+-		nvkm_cgrp_put(&cgrp, flags);
+-		if (!reset) {
++		if (!reset && !timeout) {
+ 			ENGN_DEBUG(engn, "cxid not in recovery");
+ 			continue;
+ 		}
+ 
+ 		ENGN_DEBUG(engn, "resetting...");
++		ret = nvkm_engine_reset(engn->engine);
++		if (timeout)
++			ENGN_ERROR(engn, "reset after timeout %s (%d)%s",
++				   ret ? "failed" : "done", ret,
++				   reset ? "" : ", engine had left the channel");
+ 		/*TODO: can we do something less of a potential catastrophe on failure? */
+-		WARN_ON(nvkm_engine_reset(engn->engine));
++		WARN_ON(ret);
+ 	}
+ 
+ 	/* Submit runlist update, and clear any remaining exception state. */
+@@ -164,6 +178,8 @@ nvkm_runl_rc_engn(struct nvkm_runl *runl, struct nvkm_engn *engn)
+ 		return;
+ 	}
+ 
++	/* The engine itself hung, reset it whatever channel it is on by then. */
++	atomic_set(&engn->rc_reset, 1);
+ 	nvkm_runl_rc_cgrp(cgrp);
+ 	nvkm_cgrp_put(&cgrp, flags);
+ }
+diff --git a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/runl.h b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/runl.h
+index 19e6772ea..2e4250fe7 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/runl.h
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/runl.h
+@@ -28,6 +28,7 @@ struct nvkm_engn {
+ 	struct nvkm_engine *engine;
+ 
+ 	int fault;
++	atomic_t rc_reset;
+ 
+ 	struct {
+ 		u32 desc;
+@@ -39,6 +40,7 @@ struct nvkm_engn {
+ 
+ #define ENGN_PRINT(e,l,p,f,a...)                                                           \
+ 	RUNL_PRINT((e)->runl, l, p, "%02d[%8s]:"f, (e)->id, (e)->engine->subdev.name, ##a)
++#define ENGN_ERROR(e,f,a...) ENGN_PRINT((e), ERROR,    err, " "f"\n", ##a)
+ #define ENGN_DEBUG(e,f,a...) ENGN_PRINT((e), DEBUG,   info, " "f"\n", ##a)
+ 
+ struct nvkm_runl {
+diff --git a/drivers/gpu/drm/nouveau/nvkm/engine/gr/gf100.c b/drivers/gpu/drm/nouveau/nvkm/engine/gr/gf100.c
+index c2a9dd901..da9bfedb4 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/gr/gf100.c
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/gr/gf100.c
+@@ -2325,10 +2325,13 @@ gf100_gr_reset(struct nvkm_gr *base)
+ 	struct nvkm_subdev *subdev = &base->engine.subdev;
+ 	struct nvkm_device *device = subdev->device;
+ 	struct gf100_gr *gr = gf100_gr(base);
++	int ret;
+ 
+ 	nvkm_mask(device, 0x400500, 0x00000001, 0x00000000);
+ 
+-	WARN_ON(gf100_gr_fecs_halt_pipeline(gr));
++	ret = gf100_gr_fecs_halt_pipeline(gr);
++	if (ret)
++		nvkm_error(subdev, "reset: FECS failed to halt the pipeline (%d)\n", ret);
+ 
+ 	subdev->func->fini(subdev, NVKM_POWEROFF);
+ 	nvkm_mc_disable(device, subdev->type, subdev->inst);
