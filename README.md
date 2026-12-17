@@ -2520,6 +2520,16 @@ add-on's updates, OTAs and a restart. The add-on alone is refused on an install 
 edition; it goes in there only with the microG OTA. `--build` (the system's `ro.system.build.date.utc`) goes into
 `addon.json`: an OTA takes along only the add-on made for its own build.
 
+A change of the layers is an upgrade for PackageManager, as an OTA is (#409): pc-init sets `ro.oem.build.fingerprint`
+(no partition here sets it, and PackageManager digests it with the other partitions' fingerprints) to
+`pc-layers/<count>/<hash>` of the mounted add-ons and patches (path, size, time), through the boot image ramdisk's
+properties (`/second_stage_resources/system/etc/ramdisk/build.prop`). Without it PackageManager trusted packages.xml
+after adding the add-on: the Play Store took the ABI of microG's FakeStore (none, same package name) and could not
+load its libraries, and the people set up before never got the Google apps' default permissions. Without layers
+the property stays unset. Google's Clock declares `original-package com.android.deskclock`, so over an install
+where AOSP's DeskClock has run it takes DeskClock's package name and data; `rootdir/pc-clock-data.sh` (post-fs-data,
+before any app) clears a user's `com.android.deskclock` data when its `alarms.db` is the other clock's.
+
 Other choices are add-ons: ext4 images in the install folder's `addons/`, laid over the system by
 `pc-init` with overlayfs (in name order; an update replaces the system and keeps them). Whiteouts in an
 add-on hide microG. `addons/make_addon.py` makes them as zips:
