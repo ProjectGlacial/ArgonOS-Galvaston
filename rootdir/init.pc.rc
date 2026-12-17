@@ -168,6 +168,9 @@ on post-fs-data
     mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
     exec - root root -- /system/bin/sh /vendor/bin/pc-bootlog.sh /metadata/pc-logs
     start pc_bootlog
+    # The Clock never starts on the other clock's database when the google-apps add-on comes or goes (#409):
+    # after init.rc's init_user0 (every user's device-encrypted keys), before any app.
+    exec - root root -- /system/bin/sh /vendor/bin/pc-clock-data.sh
 
 # Logs of every boot in the install folder (metadata/pc-logs, readable from the PC's other system): all
 # buffers, kernel included, from early on, so a boot that never reaches the screen is logged too. 4 MB a

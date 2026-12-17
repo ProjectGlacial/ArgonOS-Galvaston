@@ -1241,6 +1241,51 @@ static int mount_root(struct plan *p)
 	return mount(SYSTEM_MOUNT, ANDROID_ROOT, NULL, MS_BIND, NULL);
 }
 
+/* ---- the layers in the fingerprint PackageManager compares --------------------------------- */
+
+/* PackageManager takes a system change for an upgrade only when the digest of the ro.<partition>.build.fingerprint
+ * properties (PackagePartitions.FINGERPRINT) differs from the one in packages.xml. Otherwise it trusts packages.xml:
+ * a system app the layers swap for another with the same package name keeps the old one's ABI (the add-on's Play
+ * Store took FakeStore's none and could not load its libraries, #409), and the people set up before never get the
+ * new apps' default permissions. ro.oem.build.fingerprint is one of those properties and no partition here sets it:
+ * with layers it names them, so adding, updating or removing one is an upgrade, as an update is. Without layers it
+ * stays unset, as before. Android's init reads this file, the boot image's ramdisk properties, first. */
+#define LAYERS_PROP_DIR "/second_stage_resources/system/etc/ramdisk"
+#define LAYERS_PROP_KEY "ro.oem.build.fingerprint"
+
+/* "pc-layers/<count>/<hash of each layer's path, size and time>", empty without layers. */
+static void describe_layers(const struct plan *p, char *out, size_t len)
+{
+	unsigned long long hash = 14695981039346656037ULL; /* FNV-1a */
+	out[0] = 0;
+	for (int i = 0; i < p->addon_count; i++) {
+		char path[PATH_MAX * 2], item[PATH_MAX * 3];
+		struct stat st = { 0 };
+		snprintf(path, sizeof path, "%s/%s", p->root, p->addons[i]);
+		stat(path, &st);
+		snprintf(item, sizeof item, "%s:%lld:%lld;", p->addons[i], (long long)st.st_size, (long long)st.st_mtime);
+		for (const char *c = item; *c; c++)
+			hash = (hash ^ (unsigned char)*c) * 1099511628211ULL;
+	}
+	if (p->addon_count)
+		snprintf(out, len, "pc-layers/%d/%016llx", p->addon_count, hash);
+}
+
+/* Run inside the Android root, after the first stage mounted /second_stage_resources. */
+static void write_layers_prop(const char *layers)
+{
+	if (!layers[0])
+		return;
+	mkdir("/second_stage_resources/system", 0755);
+	mkdir("/second_stage_resources/system/etc", 0755);
+	mkdir(LAYERS_PROP_DIR, 0755);
+	int fd = open(LAYERS_PROP_DIR "/build.prop", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (fd < 0 || dprintf(fd, "%s=%s\n", LAYERS_PROP_KEY, layers) < 0)
+		say("cannot write %s/build.prop: %s", LAYERS_PROP_DIR, strerror(errno));
+	if (fd >= 0)
+		close(fd);
+}
+
 /* ---- persistent user data for the live ISO (pc.persist=1) ---------------------------------- */
 
 /* The questions go to the screen's console and the answer comes from its keyboard: Android has not
@@ -2171,6 +2216,8 @@ static int stage1(void)
 	use_bfq_on_hard_disks();
 	if (mount_root(&p))
 		halt_with("cannot mount the system");
+	static char layers[64];
+	describe_layers(&p, layers, sizeof layers);
 	if (mount_data(&o, &p))
 		halt_with("cannot mount the user data");
 	drop_stale_decompressed_apexes();
@@ -2195,6 +2242,7 @@ static int stage1(void)
 	for (size_t i = 0; i < sizeof FIRST_STAGE / sizeof *FIRST_STAGE; i++)
 		if (FIRST_STAGE[i].run(&FIRST_STAGE[i]))
 			say("first stage: %s: %s", FIRST_STAGE[i].target, strerror(errno));
+	write_layers_prop(layers);
 	gid_t groups[] = { AID_READPROC };
 	setgroups(1, groups);
 	clearenv();
