@@ -988,7 +988,12 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   nothing else now logs, before the channel is killed, `ctxsw timeout:` lines with the engine status, PGRAPH's last
   method and the class on its subchannel, the FECS/GPCCS context switch state and each PBDMA's method and push
   buffer pointers (`kernel/patches/0056`, diagnostic only, one dump every 10 s at most; `dmesg | grep 'ctxsw
-  timeout'`). nouveau maps a buffer in video memory for the CPU through a copy with rows as wide as the picture
+  timeout'`). Such a timeout usually fires in the middle of a context switch, and the recovery reset the engine
+  only if it was still on the channel being killed: once the switch had moved it to the next channel the hung
+  engine was left as it was, the hang came back every few seconds on other apps until SurfaceFlinger lost its
+  channel, and the session restarted (#340). `kernel/patches/0061` resets an engine that timed out whatever
+  channel it is on by then, and says so in dmesg (`reset after timeout done`, or `failed` with the error).
+  nouveau maps a buffer in video memory for the CPU through a copy with rows as wide as the picture
   (6720 bytes for 1680 pixels) while the buffer's rows are 6912 bytes, and the software video encoder read the
   screen recording with the buffer's stride: diagonal streaks (#340). minigbm now hands a lock rows laid out with
   the buffer's pitch whenever Mesa's map has another (`minigbm: The map has a pitch of ... its rows are copied` in
