@@ -13,6 +13,11 @@
 /(vendor|system/vendor)/lib(64)?/libdrm.*\.so u:object_r:same_process_hal_file:s0
 /(vendor|system/vendor)/lib(64)?/libgbm_mesa_wrapper\.so u:object_r:same_process_hal_file:s0
 
+# The GPU's nodes (cardN, renderDN) and their folder. Nothing labeled them, so ueventd created them as
+# device and every app, SurfaceFlinger and the composer were denied on them (#357). gpu_device is what
+# the platform's policy grants to the domains that draw (gpu_sphal_domain: read on the folder, rw on nodes).
+/dev/dri(/.*)? u:object_r:gpu_device:s0
+
 # Linux terminal: KVM detection (init.pc.rc).
 /(vendor|system/vendor)/bin/pc-hypervisor\.sh u:object_r:pc_hypervisor_exec:s0
 
