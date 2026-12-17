@@ -639,7 +639,10 @@ system, so a boot that never reaches the screen is still logged. They belong to 
 **Diagnostics > Logs > Save logs** puts them in its zip (`boots/`), after the next good start. A kernel panic shows
 the "pc" screen (`kernel/patches/0007`: the reason in plain words, the function it happened in, the process, the
 computer, the last kernel messages in colors and a capybara in ASCII when there is room) and is kept: `efi_pstore` is on, and the next boot copies `/sys/fs/pstore` to the
-crashed boot's `pstore/` and deletes it. On the live ISO the logs go to a folder on the stick's partition.
+crashed boot's `pstore/` and deletes it. A driver that hangs in a device suspend or resume callback is logged with its
+stack after 60 s and panics, kept in pstore, after 120 s (`CONFIG_DPM_WATCHDOG_WARNING_TIMEOUT` and `_TIMEOUT`, the
+kernel's maximum): the nvme driver gives up on a command an SSD ignores in suspend after its own 60 s admin timeout and
+the sleep goes on, which a 60 s panic cut short (Samsung PM9B1, #351). On the live ISO the logs go to a folder on the stick's partition.
 `pc-bootlog.sh` also copies the firmware's ACPI tables that describe the devices (the DSDT and every SSDT, dynamic ones
 as `dynamic_ssdtN.dat`) to `metadata/pc-logs/acpi/` at each start, named as `acpidump -b` names them (`dsdt.dat`,
 `ssdt1.dat`), so `iasl -d` decompiles them; Diagnostics puts them in its zip unchanged (`acpi/`). Only root can read
