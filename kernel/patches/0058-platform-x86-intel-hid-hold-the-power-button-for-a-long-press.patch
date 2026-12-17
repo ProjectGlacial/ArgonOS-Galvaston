@@ -1,0 +1,109 @@
+From: postadelmaga
+Subject: [PATCH] platform/x86: intel-hid: hold the power button for a long press
+
+The 5-button array sends a press (0xce) and a release (0xcf) for the power
+button, but the keymap reported the press as a whole key stroke and ignored
+the release: KEY_POWER went down and up within microseconds however long the
+button was held, so Android never saw a long press and every press was a
+short one (the screen went to sleep; the power menu or the assistant set for
+a long press never opened). Traced with getevent on a laptop whose power
+button is on the array: DOWN and UP 52 us apart while the button was held
+for more than a second.
+
+As 0009 does for the volume buttons: once the array has sent a power button
+release, a press keeps the key down until its release. Firmware that never
+sends the release keeps the old strokes. The releases are counted apart from
+the volume buttons', and the key is released before a suspend like them.
+While suspended the press still goes to the wakeup path and reports no key.
+
+Tested on that laptop with the module rebuilt for 7.2.15: after the first
+release, DOWN and UP come 1.2 s apart for a 1.2 s hold, PhoneWindowManager
+logs powerLongPress and the power menu opens; a short press still sleeps.
+
+---
+diff --git a/drivers/platform/x86/intel/hid.c b/drivers/platform/x86/intel/hid.c
+--- a/drivers/platform/x86/intel/hid.c
++++ b/drivers/platform/x86/intel/hid.c
+@@ -252,6 +252,7 @@ struct intel_hid_priv {
+ 	struct input_dev *switches;
+ 	bool wakeup_mode;
+ 	bool volume_releases;	/* The array sent a volume button release */
++	bool power_releases;	/* The array sent a power button release */
+ };
+ 
+ #define HID_EVENT_FILTER_UUID	"eeec56b3-4442-408f-a792-4edd4d758054"
+@@ -434,10 +435,15 @@ static void intel_button_array_enable(struct device *device, bool enable)
+  * keymap reports the press as a whole key stroke and ignores the release, so holding a button changed
+  * the volume one step. Once a release has been seen, a press keeps the key down until its release
+  * comes, and the key repeats while it is held. Firmware that never sends releases keeps the strokes.
++ *
++ * The power button (0xce press, 0xcf release) is reported the same way, so userspace can tell a long
++ * press from a short one. Its releases are counted apart from the volume buttons': firmware may send
++ * them for one and not for the other.
+  */
+-static bool report_volume_event(struct intel_hid_priv *priv, u32 event)
++static bool report_held_button_event(struct intel_hid_priv *priv, u32 event)
+ {
+ 	struct input_dev *dev = priv->array;
++	bool *has_releases = &priv->volume_releases;
+ 	unsigned int code;
+ 	bool is_press;
+ 
+@@ -452,19 +458,25 @@ static bool report_volume_event(struct intel_hid_priv *priv, u32 event)
+ 		code = KEY_VOLUMEDOWN;
+ 		is_press = event == 0xc6;
+ 		break;
++	case 0xce:
++	case 0xcf:
++		code = KEY_POWER;
++		is_press = event == 0xce;
++		has_releases = &priv->power_releases;
++		break;
+ 	default:
+ 		return false;
+ 	}
+ 
+ 	if (!is_press) {
+-		priv->volume_releases = true;
++		*has_releases = true;
+ 		if (test_bit(code, dev->key)) {
+ 			input_report_key(dev, code, 0);
+ 			input_sync(dev);
+ 		}
+ 		return true;
+ 	}
+-	if (!priv->volume_releases)
++	if (!*has_releases)
+ 		return false;
+ 
+ 	input_event(dev, EV_MSC, MSC_SCAN, event);
+@@ -474,9 +486,9 @@ static bool report_volume_event(struct intel_hid_priv *priv, u32 event)
+ }
+ 
+ /* A release that comes while suspended goes to the wakeup path: no key stays down across a suspend. */
+-static void release_volume_keys(struct intel_hid_priv *priv)
++static void release_held_buttons(struct intel_hid_priv *priv)
+ {
+-	static const unsigned int codes[] = { KEY_VOLUMEUP, KEY_VOLUMEDOWN };
++	static const unsigned int codes[] = { KEY_VOLUMEUP, KEY_VOLUMEDOWN, KEY_POWER };
+ 	bool is_released = false;
+ 
+ 	guard(mutex)(&priv->mutex);
+@@ -494,7 +506,7 @@ static void release_volume_keys(struct intel_hid_priv *priv)
+ 
+ static int intel_hid_pm_prepare(struct device *device)
+ {
+-	release_volume_keys(dev_get_drvdata(device));
++	release_held_buttons(dev_get_drvdata(device));
+ 
+ 	if (device_may_wakeup(device)) {
+ 		struct intel_hid_priv *priv = dev_get_drvdata(device);
+@@ -730,7 +742,7 @@ wakeup:
+ 
+ 	/* 0xC0 is for HID events, other values are for 5 button array */
+ 	if (event != 0xc0) {
+-		if (priv->array && report_volume_event(priv, event))
++		if (priv->array && report_held_button_event(priv, event))
+ 			return;
+ 		if (!priv->array ||
+ 		    !sparse_keymap_report_event(priv->array, event, 1, true))
