@@ -100,6 +100,7 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/rootdir/init.pc.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.pc.rc \
     device/pc/pc_x86_64/rootdir/pc-bootlog.sh:$(TARGET_COPY_OUT_VENDOR)/bin/pc-bootlog.sh \
+    device/pc/pc_x86_64/rootdir/device_state_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/devicestate/device_state_configuration.xml \
     device/pc/pc_x86_64/rootdir/fstab.pc:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.pc \
     device/pc/pc_x86_64/rootdir/fstab.zram.auto:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.zram.auto \
     device/pc/pc_x86_64/rootdir/fstab.zram.25:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.zram.25 \

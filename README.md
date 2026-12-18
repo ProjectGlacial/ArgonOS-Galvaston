@@ -1527,7 +1527,7 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   `setprop persist.vendor.pc.mem_sleep s2idle` writes `s2idle` to `/sys/power/mem_sleep` at once and at every boot,
   also on a machine whose kernel picks `deep` by itself (#301); any mode the kernel lists works, and the property
   wins over `androidboot.pc.mem_sleep=`. While the PC sleeps with S3, runtime PM leaves PCI bridges, LPSS, SMBus and the PMC awake
-  (`DeviceTuning`), and a USB controller that sleeps on battery keeps `power/wakeup` `enabled`. A closed lid keeps a docked laptop awake. A wake alarm
+  (`DeviceTuning`), and a USB controller that sleeps on battery keeps `power/wakeup` `enabled`. A closed lid keeps a docked laptop awake. With the lid closed and a monitor connected the monitor becomes the default display and the built-in panel turns off (new apps open on the monitor); `rootdir/device_state_configuration.xml` (installed in `/vendor/etc/devicestate/`) declares the DOCKED, LID_CLOSED and LID_OPEN device states for it, with `change_default_display_lid_closed` turned on in `vendor/pc/ui` (#279). A PC whose lid switch never reports stays in LID_OPEN. A wake alarm
   (the lock screen's lock after timeout, a sync) wakes the PC without turning the screen on: the power button's
   `KEY_WAKEUP` after a resume goes out only when something else than the clock woke it (`kernel/patches/0016-*`). The firmware's ACPI companion of a device (`device:44` in `dmesg | grep "woken by"`) counts only when that device may wake the PC (`0038-*`, #286); the log names the device behind it.
   When the lid, the power button or a sleep key sleeps the PC, it goes into deep doze at once, also on the charger
