@@ -1,0 +1,51 @@
+From: LineageOS for PCs (issue #395)
+Subject: [PATCH] ASoC: Intel: cht_bsw_rt5645: find the codec link by name so the card can rebind
+
+snd_cht_mc_probe() looks for the codec link by its default codec name,
+"i2c-10EC5645:00", and then replaces the name with the one of the
+codec found in ACPI. On a board with another codec (an RT5650, ACPI
+ID 10EC5650) the first probe renames the link to "i2c-10EC5650:00", so
+on a second probe nothing matches any more and dai_index stays 0.
+
+Link 0 is a front-end link declared with COMP_DUMMY(), and
+snd_soc_fill_dummy_dai() makes its empty codec array point at the global
+snd_soc_dummy_dlc once the card has been registered. The assignment to
+cht_dailink[dai_index].codecs->name then writes the codec name into
+snd_soc_dummy_dlc itself. The dummy codec is looked up by that name and
+never found, and every later probe of any card using the dummy DAI fails
+with:
+
+  cht-bsw-rt5645 cht-bsw-rt5645: ASoC: CODEC DAI snd-soc-dummy-dai not registered
+
+A second probe happens when the device is unbound and bound again, for
+instance by user space moving the card to another index. The sound card
+is gone and does not come back. Boards with an RT5645 are not affected,
+because their codec name is the one the search looks for.
+
+Find the link by its dai_link name, "SSP2-Codec", which nothing changes.
+The codec array of that link is its own, so the name is never written
+through the dummy dlc.
+
+---
+diff --git a/sound/soc/intel/boards/cht_bsw_rt5645.c b/sound/soc/intel/boards/cht_bsw_rt5645.c
+--- a/sound/soc/intel/boards/cht_bsw_rt5645.c
++++ b/sound/soc/intel/boards/cht_bsw_rt5645.c
+@@ -563,11 +563,14 @@
+ 
+ 	card->dev = &pdev->dev;
+ 
+-	/* set correct codec name */
++	/*
++	 * Find the codec link by its name, which never changes. Looking for
++	 * the default codec name fails on a second probe, because the first
++	 * one replaced it, and the index then fell back to link 0, whose
++	 * codec is the shared dummy one.
++	 */
+ 	for (i = 0; i < ARRAY_SIZE(cht_dailink); i++)
+-		if (cht_dailink[i].num_codecs &&
+-		    !strcmp(cht_dailink[i].codecs->name,
+-			    "i2c-10EC5645:00")) {
++		if (!strcmp(cht_dailink[i].name, "SSP2-Codec")) {
+ 			dai_index = i;
+ 			break;
+ 		}

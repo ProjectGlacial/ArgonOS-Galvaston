@@ -1,0 +1,33 @@
+From: LineageOS for PCs (issue #395)
+Subject: [PATCH] ASoC: rt5645: use the shift, not the mask, for the PDM1 output mute bits
+
+pdm1_l_vol_control and pdm1_r_vol_control pass RT5645_M_PDM1_L and
+RT5645_M_PDM1_R to SOC_DAPM_SINGLE_AUTODISABLE() as the shift. Those are
+bit masks (0x1 << 14 and 0x1 << 12); the shifts are RT5645_M_PDM1_L_SFT
+and RT5645_M_PDM1_R_SFT. With the mask as shift the mixer control reads
+and writes the wrong bits, and UBSAN reports it when DAPM builds the
+control:
+
+  UBSAN: shift-out-of-bounds in sound/soc/soc-dapm.c:433
+  shift exponent 16384 is too large for 32-bit type 'unsigned int'
+
+Pass the shift values.
+
+---
+diff --git a/sound/soc/codecs/rt5645.c b/sound/soc/codecs/rt5645.c
+--- a/sound/soc/codecs/rt5645.c
++++ b/sound/soc/codecs/rt5645.c
+@@ -1670,11 +1670,11 @@
+ 
+ static const struct snd_kcontrol_new pdm1_l_vol_control =
+ 	SOC_DAPM_SINGLE_AUTODISABLE("Switch", RT5645_PDM_OUT_CTRL,
+-		RT5645_M_PDM1_L, 1, 1);
++		RT5645_M_PDM1_L_SFT, 1, 1);
+ 
+ static const struct snd_kcontrol_new pdm1_r_vol_control =
+ 	SOC_DAPM_SINGLE_AUTODISABLE("Switch", RT5645_PDM_OUT_CTRL,
+-		RT5645_M_PDM1_R, 1, 1);
++		RT5645_M_PDM1_R_SFT, 1, 1);
+ 
+ static void hp_amp_power(struct snd_soc_component *component, int on)
+ {
