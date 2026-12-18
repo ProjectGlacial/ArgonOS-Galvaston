@@ -1076,6 +1076,9 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   `Vendor_04f3_Product_009a.idc` (Elan I2C touchpad of the Acer Chromebook Spin 11 R751T, #86) lowers
   libgestures' tap pressure threshold, because the pad reports pressure 5 to 18 on a light tap. Only the
   tested device has one.
+  `ALPS_semi_MT.idc` (ALPS DualPoint touchpads of the Dell Latitude E6430, #403) is installed as
+  `Vendor_0002_Product_0008_Version_0300/0310/0400/0500.idc`, one per semi-MT ALPS protocol version. It turns on
+  libgestures' box filter and stationary wiggle filter, so the pointer stops shaking under a resting finger.
   Apple trackpads (`bcm5974`, #140) reported no position resolution, so libgestures assumed 32 units/mm and
   saw the pad three times too large: two finger scroll and two finger tap never fired.
   `kernel/patches/0018` sets 94 x 92 units/mm (libinput's values for these pads).
