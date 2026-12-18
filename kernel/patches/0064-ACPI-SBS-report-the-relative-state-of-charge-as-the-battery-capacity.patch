@@ -1,0 +1,40 @@
+From: LineageOS for PCs (issue #408)
+Subject: [PATCH] ACPI: SBS: report the relative state of charge as the battery capacity
+
+POWER_SUPPLY_PROP_CAPACITY returns state_of_charge, which is read from
+SBS register 0x0e. In the Smart Battery Data Specification 1.1 that
+register is AbsoluteStateOfCharge(): the charge as a percentage of
+DesignCapacity(). The percentage of FullChargeCapacity() is
+RelativeStateOfCharge(), register 0x0d, and it is the one that tells
+whether the battery is full.
+
+On a worn battery the absolute value never reaches 100%. A MacBook Air
+7,2 (Smart Battery System [SBS0], battery slot BAT0) with a full charge
+capacity of 5180 mAh and 86 cycles stops at 71% after a night on the
+charger: the charge current tapers off and the pack is full, but
+the capacity property reports 71%, so userspace never sees a charged
+battery.
+
+Read the capacity from register 0x0d, as drivers/power/supply/sbs-battery.c
+does for POWER_SUPPLY_PROP_CAPACITY (REG_CAPACITY, 0x0D). The register is
+mandatory in the specification. state_of_charge is only used for the
+capacity property.
+
+---
+ drivers/acpi/sbs.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/acpi/sbs.c b/drivers/acpi/sbs.c
+--- a/drivers/acpi/sbs.c
++++ b/drivers/acpi/sbs.c
+@@ -318,7 +318,7 @@
+ 	{0x0a, SMBUS_READ_WORD, offsetof(struct acpi_battery, rate_now)},
+ 	{0x0b, SMBUS_READ_WORD, offsetof(struct acpi_battery, rate_avg)},
+ 	{0x0f, SMBUS_READ_WORD, offsetof(struct acpi_battery, capacity_now)},
+-	{0x0e, SMBUS_READ_WORD, offsetof(struct acpi_battery, state_of_charge)},
++	{0x0d, SMBUS_READ_WORD, offsetof(struct acpi_battery, state_of_charge)},
+ 	{0x16, SMBUS_READ_WORD, offsetof(struct acpi_battery, state)},
+ };
+ 
+-- 
+2.50.0
