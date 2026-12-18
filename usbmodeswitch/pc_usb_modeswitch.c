@@ -197,6 +197,7 @@ static int runDaemon(void) {
             continue;
         }
         if (length < 0 && errno != EINTR) return 1;
+        if (length > 0) message[length] = '\0';
         // Only the kernel's own messages (port 0).
         if (length > 0 && sender.nl_pid == 0) handleUevent(message, (size_t)length);
     }
