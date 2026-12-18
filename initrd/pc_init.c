@@ -10,6 +10,7 @@
  * Kernel command line:
  *   pc.src=DIR      install folder, relative to the partition root (default: lineage)
  *   pc.live=1       keep user data in RAM (the live ISO)
+ *   pc.apex_reset=1 once: remove /data/apex/decompressed before Android starts (a boot loop after a power cut)
  *   pc.previous=1   boot the system kept from before the last update (system.old.img / system.old/)
  *   pc.persist=1    with pc.live=1: keep user data in LineageOS/userdata.img on the stick instead of RAM;
  *                   the first boot asks its size and creates it
@@ -101,6 +102,7 @@ struct options {
 	char src[256];
 	int live;
 	int previous;
+	int apex_reset;
 	int persist;
 	char id[64];
 	char iso[256];
@@ -109,6 +111,7 @@ struct options {
 static void set_src(struct options *o, const char *v) { snprintf(o->src, sizeof o->src, "%s", v); }
 static void set_live(struct options *o, const char *v) { o->live = !strcmp(v, "1"); }
 static void set_previous(struct options *o, const char *v) { o->previous = !strcmp(v, "1"); }
+static void set_apex_reset(struct options *o, const char *v) { o->apex_reset = !strcmp(v, "1"); }
 static void set_persist(struct options *o, const char *v) { o->persist = !strcmp(v, "1"); }
 static void set_id(struct options *o, const char *v) { snprintf(o->id, sizeof o->id, "%s", v); }
 static void set_iso(struct options *o, const char *v) { snprintf(o->iso, sizeof o->iso, "%s", v); }
@@ -120,6 +123,7 @@ static const struct {
 	{ "pc.src=", set_src },
 	{ "pc.live=", set_live },
 	{ "pc.previous=", set_previous },
+	{ "pc.apex_reset=", set_apex_reset },
 	{ "pc.persist=", set_persist },
 	{ "pc.id=", set_id },
 	{ "iso-scan/filename=", set_iso },
@@ -1714,6 +1718,52 @@ static void drop_stale_decompressed_apexes(void)
 		close(fd);
 }
 
+/* A power cut can leave the decompressed APEXes damaged. The system build is the same, so the check above
+ * keeps them and Android loops before the UI (init kills the services, UPDATABLE_CRASHING resets the flags,
+ * again and again). pc-init counts the boots in /data/.pc-boot-attempts, before it hands over to Android,
+ * and the init action on sys.boot_completed=1 (init.pc.rc) removes the file once a boot really finished.
+ * When two boots in a row never finished, the decompressed APEXes go and apexd makes them again; a single
+ * slow first boot cannot trigger it, as the count only reaches 2 on the third try. Only what apexd derives
+ * from the system's compressed APEXes is removed: /data/apex/active (updates from the store) and the
+ * sessions stay (this apexd keeps no separate hashtree folder). pc.apex_reset=1 on the kernel command line
+ * does the same cleanup at once. The live ISO (data in RAM) neither counts nor cleans. */
+#define BOOT_ATTEMPTS ANDROID_ROOT "/data/.pc-boot-attempts"
+#define BOOT_ATTEMPTS_LIMIT 2
+
+static int read_boot_attempts(void)
+{
+	char text[16];
+	read_file(BOOT_ATTEMPTS, text, sizeof text);
+	return atoi(text);
+}
+
+static void write_boot_attempts(int count)
+{
+	char text[16];
+	snprintf(text, sizeof text, "%d\n", count);
+	int fd = open(BOOT_ATTEMPTS, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	int ok = fd >= 0 && write(fd, text, strlen(text)) > 0 && !fsync(fd);
+	if (!ok)
+		say("cannot write %s: %s", BOOT_ATTEMPTS, strerror(errno));
+	if (fd >= 0)
+		close(fd);
+}
+
+static void recover_decompressed_apexes(const struct options *o)
+{
+	if (o->live)
+		return;
+	int attempts = read_boot_attempts();
+	int reset = o->apex_reset || attempts >= BOOT_ATTEMPTS_LIMIT;
+	if (reset && remove_tree(DECOMPRESSED_APEXES))
+		say("cannot remove %s: %s", DECOMPRESSED_APEXES, strerror(errno));
+	else if (reset)
+		say(o->apex_reset ? "pc.apex_reset=1: decompressed APEXes removed"
+				  : "two starts did not finish: decompressed APEXes removed");
+	write_boot_attempts(reset ? 1 : attempts + 1);
+	sync();
+}
+
 /* ---- the first start's message ------------------------------------------------------------ */
 
 /* A system's first start (no package list yet: new user data, the live ISO, or the first boot of an update)
@@ -2426,6 +2476,7 @@ static int stage1(void)
 	if (mount_data(&o, &p))
 		halt_with("cannot mount the user data");
 	drop_stale_decompressed_apexes();
+	recover_decompressed_apexes(&o);
 	mount_metadata(&o, &p);
 	/* /metadata is root's and open to everyone, as Android makes it: aconfigd runs as system and reads its flags from
 	 * /metadata/aconfig. Installers up to 20261210-0952 made an encrypted install's metadata/ folder 0700 (pc-installd

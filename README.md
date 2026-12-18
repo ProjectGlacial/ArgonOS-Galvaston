@@ -351,7 +351,7 @@ lists every install on the computer plus the other systems it finds (Windows, ot
 
 Kernel command line: `pc.src=<folder>` (default `lineage`), `pc.live=1` (data in RAM),
 `pc.persist=1` with `pc.live=1` (data in `LineageOS/userdata.img` on the stick, see below),
-`pc.previous=1` (boot the previous system), `pc.id=<id>` (only a folder holding `install-<id>.id`; the
+`pc.previous=1` (boot the previous system), `pc.apex_reset=1` (remove the decompressed APEXes once), `pc.id=<id>` (only a folder holding `install-<id>.id`; the
 live ISO uses `pc.id=live`, so a USB stick and an installed system never boot each other; a live boot also
 requires the folder's `kernel` to be the running one, read from the bzImage's version text, so an older live ISO kept on an
 internal disk is skipped and the stick that was booted is used, #290 #410), plus `androidboot.hardware=pc` and
@@ -601,6 +601,15 @@ After the first start, the system's compressed APEXes sit decompressed in `/data
 the system build changes (a staged update, the installer, a new `system.img`), `pc-init` notes the build in
 `/data/.pc-apex-build` and removes those files before Android starts, so apexd decompresses the new ones;
 without it a PC stopped at "Starting Android" on every boot after an update.
+
+A power cut can damage those files while the build stays the same, and the system then loops before the
+screen (init kills the services, `sys.init.updatable_crashing=1`, again and again). `pc-init` counts the boots
+of an installed system in `/data/.pc-boot-attempts`; an init action on `sys.boot_completed=1` (`init.pc.rc`)
+removes the file once a boot really finished. When two boots in a row never finished, the next one logs
+`two starts did not finish: decompressed APEXes removed`, removes `/data/apex/decompressed` (updated APEXes
+in `/data/apex/active` stay) and starts. A slow first start is not affected, as it finishes and clears the
+count. The same cleanup can be forced once: in GRUB press `e` on the Lineage entry, add `pc.apex_reset=1` at
+the end of the `linux` line and press Ctrl+X. The live ISO never counts or cleans.
 
 Not covered: the seconds before it (GRUB loading the kernel and initrd, finding the install folder and
 mounting the system). The update screen has its own picture.

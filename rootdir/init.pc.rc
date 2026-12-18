@@ -61,6 +61,10 @@ on property:vendor.pc.kvm=true
 # Inside a VM the screen stays on: QEMU's virtio-gpu does not come back from suspend, and the screen
 # would freeze once Android slept after the screen timeout.
 # Touchpads no longer wake the PC from sleep (pc-wakeup.sh), once every driver has bound.
+# The boot finished: pc-init's count of unfinished boots starts over (initrd/pc_init.c, recover_decompressed_apexes).
+on property:sys.boot_completed=1
+    rm /data/.pc-boot-attempts
+
 on property:sys.boot_completed=1
     exec_background - root root -- /system/bin/sh /vendor/bin/pc-wakeup.sh
     exec_background - root root -- /system/bin/sh /vendor/bin/pc-tablet.sh
