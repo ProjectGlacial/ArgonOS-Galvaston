@@ -15,6 +15,8 @@
 #include <va/va_enc_h264.h>
 #include <va/va_vpp.h>
 
+#include <vector>
+
 namespace pcvaenc {
 
 namespace {
@@ -58,6 +60,23 @@ bool isOk(VAStatus status, const char *what) {
     if (status == VA_STATUS_SUCCESS) return true;
     ALOGE("%s: %s", what, vaErrorStr(status));
     return false;
+}
+
+// Whether the config lists VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2 among the memory types it takes.
+// A driver that does not answer is given the benefit of the doubt.
+bool isPrime2Listed(VADisplay display, VAConfigID config) {
+    unsigned int count = 0;
+    if (vaQuerySurfaceAttributes(display, config, nullptr, &count) != VA_STATUS_SUCCESS) return true;
+    std::vector<VASurfaceAttrib> list(count);
+    if (vaQuerySurfaceAttributes(display, config, list.data(), &count) != VA_STATUS_SUCCESS) {
+        return true;
+    }
+    for (unsigned int i = 0; i < count && i < list.size(); i++) {
+        if (list[i].type != VASurfaceAttribMemoryType) continue;
+        if (list[i].value.type != VAGenericValueTypeInteger) continue;
+        return (list[i].value.value.i & VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2) != 0;
+    }
+    return true;
 }
 
 uint32_t alignTo16(uint32_t value) {
@@ -170,6 +189,8 @@ bool VaEncoder::setUpEncoder() {
               "vaCreateConfig")) {
         return false;
     }
+    is_prime_2_ = isPrime2Listed(display, config_id_);
+    if (!is_prime_2_) ALOGI("the driver imports dmabufs as DRM_PRIME, not DRM_PRIME_2");
     for (VASurfaceID &surface : recon_) {
         if (!createInternalSurface(kUsageHintEncoder, &surface)) return false;
     }
@@ -246,6 +267,45 @@ bool VaEncoder::isDirect(const pc_vaenc_frame &frame) const {
     return device_->isMesa() && frame.width == stream_.width && frame.height == stream_.height;
 }
 
+// The older import, for drivers without DRM_PRIME_2: one dmabuf, the planes' pitches and offsets in
+// VASurfaceAttribExternalBuffers. It has no modifier: i965 reads the tiling from the buffer object
+// itself, so a linear gralloc buffer imports as linear. It takes the Y plane at the start of the
+// dmabuf and reads the height of the first plane from the second plane's offset.
+static bool importPrime(VADisplay display, const pc_vaenc_frame &frame, const FormatInfo &info,
+                        uint32_t data_size, VASurfaceID *out) {
+    if (frame.offset[0] != 0) {
+        ALOGE("vaCreateSurfaces (import): the first plane does not start the buffer (offset %u)",
+              frame.offset[0]);
+        return false;
+    }
+    uintptr_t handle = static_cast<uintptr_t>(frame.fd);
+    VASurfaceAttribExternalBuffers buffers = {};
+    buffers.pixel_format = info.va_fourcc;
+    buffers.width = frame.width;
+    buffers.height = frame.height;
+    buffers.data_size = data_size;
+    buffers.num_planes = info.plane_count;
+    for (uint32_t plane = 0; plane < info.plane_count; plane++) {
+        buffers.pitches[plane] = frame.stride[plane];
+        buffers.offsets[plane] = frame.offset[plane];
+    }
+    buffers.buffers = &handle;
+    buffers.num_buffers = 1;
+
+    VASurfaceAttrib attribs[2] = {};
+    attribs[0].type = VASurfaceAttribMemoryType;
+    attribs[0].flags = VA_SURFACE_ATTRIB_SETTABLE;
+    attribs[0].value.type = VAGenericValueTypeInteger;
+    attribs[0].value.value.i = VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME;
+    attribs[1].type = VASurfaceAttribExternalBufferDescriptor;
+    attribs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
+    attribs[1].value.type = VAGenericValueTypePointer;
+    attribs[1].value.value.p = &buffers;
+    return isOk(vaCreateSurfaces(display, info.rt_format, frame.width, frame.height, out, 1,
+                                 attribs, std::size(attribs)),
+                "vaCreateSurfaces (import, DRM_PRIME)");
+}
+
 bool VaEncoder::importFrame(const pc_vaenc_frame &frame, VASurfaceID *out) {
     const FormatInfo &info = kFormats[frame.format];
     // A dmabuf answers lseek with its size.
@@ -254,6 +314,9 @@ bool VaEncoder::importFrame(const pc_vaenc_frame &frame, VASurfaceID *out) {
     uint32_t last_plane = info.plane_count - 1;
     uint32_t plane_rows = frame.format == PC_VAENC_NV12 ? frame.height / 2 : frame.height;
     uint32_t used = frame.offset[last_plane] + frame.stride[last_plane] * plane_rows;
+
+    if (!is_prime_2_) return importPrime(device_->display(), frame, info,
+                           size > 0 ? static_cast<uint32_t>(size) : used, out);
 
     VADRMPRIMESurfaceDescriptor descriptor = {};
     descriptor.fourcc = info.va_fourcc;

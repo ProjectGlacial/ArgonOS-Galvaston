@@ -30,6 +30,7 @@ use cros_codecs::decoder::{BlockingMode, DecodedHandle, DecoderEvent};
 use cros_codecs::libva::{
     Config, Display, GenericValue, VAConfigAttrib, VAConfigAttribType, VAEntrypoint, VAProfile,
     VASurfaceAttribType, VA_ATTRIB_NOT_SUPPORTED, VA_RT_FORMAT_YUV420, VA_RT_FORMAT_YUV420_10,
+    VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2,
 };
 use cros_codecs::video_frame::generic_dma_video_frame::GenericDmaVideoFrame;
 use cros_codecs::video_frame::{ReadMapping, VideoFrame, WriteMapping};
@@ -259,6 +260,32 @@ fn read_surface_limit(config: &mut Config, kind: VASurfaceAttribType::Type) -> u
     values.iter().find_map(integer).unwrap_or(0)
 }
 
+/// Whether the driver takes the caller's dmabufs as `VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2`, the only
+/// way cros-codecs imports an output buffer. A driver that lists its memory types without it (i965,
+/// the VA driver for Intel GPUs before Broadwell, has only the older DRM_PRIME) would read the
+/// descriptor as another structure, so it is not used for decoding. A driver that does not answer is
+/// given the benefit of the doubt.
+fn is_prime_2_listed(display: &Rc<Display>, profile: i32) -> bool {
+    let attributes = vec![VAConfigAttrib {
+        type_: VAConfigAttribType::VAConfigAttribRTFormat,
+        value: VA_RT_FORMAT_YUV420,
+    }];
+    let Ok(mut config) = display.create_config(attributes, profile, VAEntrypoint::VAEntrypointVLD)
+    else {
+        return true;
+    };
+    let Ok(values) =
+        config.query_surface_attributes_by_type(VASurfaceAttribType::VASurfaceAttribMemoryType)
+    else {
+        return true;
+    };
+    let is_prime_2 = |value: &GenericValue| match value {
+        GenericValue::Integer(n) => (*n as u32) & VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2 != 0,
+        _ => false,
+    };
+    values.is_empty() || values.iter().any(is_prime_2)
+}
+
 /// What the driver says about the size of the pictures it takes: (min width, min height, max width,
 /// max height), 0 where it says nothing. `max` is what `vaGetConfigAttributes` gave, used when the
 /// surface attributes do not have it.
@@ -297,6 +324,10 @@ fn query_caps(node: &CStr, codec: i32) -> Caps {
         return Caps::default();
     };
     if read_decoder(&display, VAProfile::VAProfileH264Main, VA_RT_FORMAT_YUV420).is_none() {
+        return Caps::default();
+    }
+    if !is_prime_2_listed(&display, profile) {
+        log::warn!("the driver does not import dmabufs as DRM_PRIME_2: not used for decoding");
         return Caps::default();
     }
     let is_main10 = ten_bit_profile(codec)
