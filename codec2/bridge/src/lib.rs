@@ -30,9 +30,9 @@ use cros_codecs::decoder::{BlockingMode, DecodedHandle, DecoderEvent};
 use cros_codecs::libva::{
     Config, Display, GenericValue, VAConfigAttrib, VAConfigAttribType, VAEntrypoint, VAProfile,
     VASurfaceAttribType, VA_ATTRIB_NOT_SUPPORTED, VA_RT_FORMAT_YUV420, VA_RT_FORMAT_YUV420_10,
-    VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2,
+    VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME, VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2,
 };
-use cros_codecs::video_frame::generic_dma_video_frame::GenericDmaVideoFrame;
+use cros_codecs::video_frame::generic_dma_video_frame::{DmaImportMode, GenericDmaVideoFrame};
 use cros_codecs::video_frame::{ReadMapping, VideoFrame, WriteMapping};
 use cros_codecs::{DecodedFormat, Fourcc, FrameLayout, PlaneLayout, Resolution};
 
@@ -156,7 +156,7 @@ impl Drop for Frame {
     }
 }
 
-fn import(buffer: &Buffer, dropped: &Dropped) -> Option<Frame> {
+fn import(buffer: &Buffer, dropped: &Dropped, mode: DmaImportMode) -> Option<Frame> {
     if buffer.fd < 0 {
         return None;
     }
@@ -181,7 +181,11 @@ fn import(buffer: &Buffer, dropped: &Dropped) -> Option<Frame> {
         planes: vec![plane(0), plane(1)],
     };
     match GenericDmaVideoFrame::new(vec![File::from(fd)], layout) {
-        Ok(inner) => Some(Frame { inner, id: buffer.id, dropped: dropped.clone() }),
+        Ok(inner) => Some(Frame {
+            inner: inner.with_import_mode(mode),
+            id: buffer.id,
+            dropped: dropped.clone(),
+        }),
         Err(e) => {
             log::error!("buffer {} cannot be used: {e}", buffer.id);
             None
@@ -191,23 +195,25 @@ fn import(buffer: &Buffer, dropped: &Dropped) -> Option<Frame> {
 
 type Decoder = DynStatelessVideoDecoder<Frame>;
 
-fn open_decoder(node: &CStr, codec: i32) -> Option<Decoder> {
+/// The decoder of `codec` on `node`, and how the driver takes the caller's dmabufs.
+fn open_decoder(node: &CStr, codec: i32) -> Option<(Decoder, DmaImportMode)> {
     let path = PathBuf::from(OsStr::from_bytes(node.to_bytes()));
     let display = Display::open_drm_display(path).ok()?;
-    let mode = BlockingMode::NonBlocking;
+    let mode = read_import_mode(&display, base_profile(codec)?)?;
+    let blocking = BlockingMode::NonBlocking;
     let decoder: Decoder = match codec {
         CODEC_H264 => {
-            StatelessDecoder::<H264, _>::new_vaapi(display, mode).ok()?.into_trait_object()
+            StatelessDecoder::<H264, _>::new_vaapi(display, blocking).ok()?.into_trait_object()
         }
         CODEC_HEVC => {
-            StatelessDecoder::<H265, _>::new_vaapi(display, mode).ok()?.into_trait_object()
+            StatelessDecoder::<H265, _>::new_vaapi(display, blocking).ok()?.into_trait_object()
         }
-        CODEC_VP8 => StatelessDecoder::<Vp8, _>::new_vaapi(display, mode).ok()?.into_trait_object(),
-        CODEC_VP9 => StatelessDecoder::<Vp9, _>::new_vaapi(display, mode).ok()?.into_trait_object(),
-        CODEC_AV1 => StatelessDecoder::<Av1, _>::new_vaapi(display, mode).ok()?.into_trait_object(),
+        CODEC_VP8 => StatelessDecoder::<Vp8, _>::new_vaapi(display, blocking).ok()?.into_trait_object(),
+        CODEC_VP9 => StatelessDecoder::<Vp9, _>::new_vaapi(display, blocking).ok()?.into_trait_object(),
+        CODEC_AV1 => StatelessDecoder::<Av1, _>::new_vaapi(display, blocking).ok()?.into_trait_object(),
         _ => return None,
     };
-    Some(decoder)
+    Some((decoder, mode))
 }
 
 /// The profile each codec cannot do without: 8-bit 4:2:0, the only one the bridge decodes.
@@ -260,30 +266,35 @@ fn read_surface_limit(config: &mut Config, kind: VASurfaceAttribType::Type) -> u
     values.iter().find_map(integer).unwrap_or(0)
 }
 
-/// Whether the driver takes the caller's dmabufs as `VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2`, the only
-/// way cros-codecs imports an output buffer. A driver that lists its memory types without it (i965,
-/// the VA driver for Intel GPUs before Broadwell, has only the older DRM_PRIME) would read the
-/// descriptor as another structure, so it is not used for decoding. A driver that does not answer is
-/// given the benefit of the doubt.
-fn is_prime_2_listed(display: &Rc<Display>, profile: i32) -> bool {
+/// How the driver takes the caller's dmabufs: `VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2` when it lists
+/// it (Mesa, iHD), else the older `VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME` (i965, the VA driver for
+/// Intel GPUs before Broadwell). A driver with neither would read the descriptor as another
+/// structure, so it is not used for decoding (None). A driver that does not answer is given the
+/// benefit of the doubt, with DRM_PRIME_2.
+fn read_import_mode(display: &Rc<Display>, profile: i32) -> Option<DmaImportMode> {
     let attributes = vec![VAConfigAttrib {
         type_: VAConfigAttribType::VAConfigAttribRTFormat,
         value: VA_RT_FORMAT_YUV420,
     }];
     let Ok(mut config) = display.create_config(attributes, profile, VAEntrypoint::VAEntrypointVLD)
     else {
-        return true;
+        return Some(DmaImportMode::DrmPrime2);
     };
     let Ok(values) =
         config.query_surface_attributes_by_type(VASurfaceAttribType::VASurfaceAttribMemoryType)
     else {
-        return true;
+        return Some(DmaImportMode::DrmPrime2);
     };
-    let is_prime_2 = |value: &GenericValue| match value {
-        GenericValue::Integer(n) => (*n as u32) & VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2 != 0,
-        _ => false,
+    let is_listed = |memory_type: u32| {
+        values.iter().any(|value| match value {
+            GenericValue::Integer(n) => (*n as u32) & memory_type != 0,
+            _ => false,
+        })
     };
-    values.is_empty() || values.iter().any(is_prime_2)
+    if values.is_empty() || is_listed(VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2) {
+        return Some(DmaImportMode::DrmPrime2);
+    }
+    is_listed(VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME).then_some(DmaImportMode::DrmPrime)
 }
 
 /// What the driver says about the size of the pictures it takes: (min width, min height, max width,
@@ -326,8 +337,8 @@ fn query_caps(node: &CStr, codec: i32) -> Caps {
     if read_decoder(&display, VAProfile::VAProfileH264Main, VA_RT_FORMAT_YUV420).is_none() {
         return Caps::default();
     }
-    if !is_prime_2_listed(&display, profile) {
-        log::warn!("the driver does not import dmabufs as DRM_PRIME_2: not used for decoding");
+    if read_import_mode(&display, profile).is_none() {
+        log::warn!("the driver imports dmabufs as neither DRM_PRIME_2 nor DRM_PRIME: not used for decoding");
         return Caps::default();
     }
     let is_main10 = ten_bit_profile(codec)
@@ -466,6 +477,8 @@ pub struct Bridge {
     /// Dropped before `held`'s frames and before the last look at `dropped`.
     decoder: Option<Decoder>,
     codec: i32,
+    /// How the driver takes the dmabufs of the output frames.
+    import_mode: DmaImportMode,
     /// The driver decodes the 10-bit profile of the codec (`Caps::is_main10`).
     is_ten_bit: bool,
     /// The timestamp of the last data the decoder took.
@@ -493,6 +506,7 @@ impl Bridge {
     fn decode(&mut self, timestamp: u64, data: &[u8]) -> Result<usize, i32> {
         let callbacks = self.callbacks;
         let dropped = self.dropped.clone();
+        let import_mode = self.import_mode;
         let mut alloc = || {
             let mut buffer = Buffer {
                 fd: -1,
@@ -506,7 +520,7 @@ impl Bridge {
             };
             // SAFETY: the caller promises callbacks that live as long as the decoder.
             let is_filled = unsafe { (callbacks.alloc)(callbacks.ctx, &mut buffer) };
-            is_filled.then(|| import(&buffer, &dropped)).flatten()
+            is_filled.then(|| import(&buffer, &dropped, import_mode)).flatten()
         };
         if let Err(reason) = check_stream(self.codec, data, self.is_ten_bit) {
             log::error!("decode: {reason}");
@@ -615,9 +629,10 @@ pub unsafe extern "C" fn pc_vadec_open(
     let (node, callbacks) = unsafe { (CStr::from_ptr(node), *callbacks) };
     let caps = query_caps(node, codec);
     match caps.is_supported.then(|| open_decoder(node, codec)).flatten() {
-        Some(decoder) => Box::into_raw(Box::new(Bridge {
+        Some((decoder, import_mode)) => Box::into_raw(Box::new(Bridge {
             decoder: Some(decoder),
             codec,
+            import_mode,
             is_ten_bit: caps.is_main10,
             last_timestamp: 0,
             callbacks,
