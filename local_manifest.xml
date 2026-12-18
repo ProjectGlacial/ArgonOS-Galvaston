@@ -114,4 +114,15 @@
   <remove-project name="platform/external/mesa3d" />
   <project path="external/mesa3d" name="android_external_mesa3d" remote="pc" revision="lineage-24.0"
            groups="pdk-cw-fs,pdk-fs" />
+  <!-- Our forks of LineageOS's frameworks/av (bit-perfect USB DAC audio policy), hardware/interfaces (audio dB,
+       headset, HDMI/DP ELD, external camera) and packages/modules/Wifi (power save, PNO, UWB, Wi-Fi after the
+       hotspot), branch pc. -->
+  <remove-project name="LineageOS/android_frameworks_av" />
+  <project path="frameworks/av" name="android_frameworks_av" remote="pc" revision="pc" groups="pdk,sysui-studio" />
+  <remove-project name="LineageOS/android_hardware_interfaces" />
+  <project path="hardware/interfaces" name="android_hardware_interfaces" remote="pc" revision="pc"
+           groups="pdk,sysui-studio" />
+  <remove-project name="LineageOS/android_packages_modules_Wifi" />
+  <project path="packages/modules/Wifi" name="android_packages_modules_Wifi" remote="pc" revision="pc"
+           groups="pdk-cw-fs,pdk-fs,sysui-studio" />
 </manifest>
