@@ -346,7 +346,9 @@ lists every install on the computer plus the other systems it finds (Windows, ot
 Kernel command line: `pc.src=<folder>` (default `lineage`), `pc.live=1` (data in RAM),
 `pc.persist=1` with `pc.live=1` (data in `LineageOS/userdata.img` on the stick, see below),
 `pc.previous=1` (boot the previous system), `pc.id=<id>` (only a folder holding `install-<id>.id`; the
-live ISO uses `pc.id=live`, so a USB stick and an installed system never boot each other), plus `androidboot.hardware=pc` and
+live ISO uses `pc.id=live`, so a USB stick and an installed system never boot each other; a live boot also
+requires the folder's `kernel` to be the running one, read from the bzImage's version text, so an older live ISO kept on an
+internal disk is skipped and the stick that was booted is used, #290 #410), plus `androidboot.hardware=pc` and
 `firmware_class.path=/vendor/firmware`, `printk.devkmsg=on` (init and apexd lines are not rate limited). The system image or folder must live on a Linux file system
 (ext4, f2fs, btrfs) when extracted; on NTFS/exFAT/FAT32 use `system.img` and `data.img`. There `/metadata` is
 `metadata.img` too (64 MB ext4, #410): those file systems keep no owners or SELinux labels, and Android's init needs both

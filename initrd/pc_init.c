@@ -19,6 +19,9 @@
  *   pc.id=ID        only accept a folder holding install-ID.id (written by the installer; the live ISO
  *                   uses pc.id=live), so an installed system and the live USB stick never get mixed up
  *
+ * With pc.live=1 the folder's kernel must also be the running one (the bzImage's version text against
+ * uname), so an older live ISO kept on an internal disk is skipped and the stick that was booted is found.
+ *
  * Host test modes:
  *   pc-init --cmdline CMDLINE   print the parsed options
  *   pc-init --plan ROOT CMDLINE print what would be mounted from a partition mounted at ROOT
@@ -52,6 +55,7 @@
 #include <sys/sysmacros.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
@@ -270,9 +274,55 @@ static int has_id_file(const char *root, const struct options *o)
 	return !o->id[0] || is_file(path);
 }
 
+static void say(const char *fmt, ...);
+
+/* The kernel the boot loader started, as the bzImage's own version text (x86 boot protocol: "HdrS"
+ * at 0x202, a u16 pointer at 0x20E to the string at pointer + 0x200). It reads
+ * "<release> (<builder>) <version>", so it must start with uname's release and hold its version. */
+#define BZIMAGE_MAGIC_OFFSET 0x202
+#define BZIMAGE_VERSION_POINTER 0x20E
+#define BZIMAGE_VERSION_BASE 0x200
+#define BZIMAGE_VERSION_MAX 256
+
+static int read_kernel_version(const char *path, char *out, size_t len)
+{
+	unsigned char head[BZIMAGE_VERSION_POINTER + 2];
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	ssize_t n = pread(fd, head, sizeof head, 0);
+	unsigned int at = n == (ssize_t)sizeof head ? head[BZIMAGE_VERSION_POINTER] | head[BZIMAGE_VERSION_POINTER + 1] << 8 : 0;
+	ssize_t got = at && !memcmp(head + BZIMAGE_MAGIC_OFFSET, "HdrS", 4)
+			      ? pread(fd, out, len - 1, (off_t)at + BZIMAGE_VERSION_BASE)
+			      : -1;
+	close(fd);
+	if (got <= 0)
+		return -1;
+	out[got] = 0;
+	return 0;
+}
+
+/* A live folder whose kernel is not the running one belongs to another build (an old ISO kept on
+ * the computer's disk): its system would run with the wrong modules. A kernel that cannot be read
+ * is not held against the folder. */
+static int is_running_kernel(const char *root, const struct options *o)
+{
+	char path[PATH_MAX * 2], version[BZIMAGE_VERSION_MAX];
+	struct utsname un;
+	snprintf(path, sizeof path, "%s/%s/kernel", root, o->src);
+	if (read_kernel_version(path, version, sizeof version) || uname(&un))
+		return 1;
+	if (!strncmp(version, un.release, strlen(un.release)) && strstr(version, un.version))
+		return 1;
+	say("skip %s: kernel %.60s is not the running one", path, version);
+	return 0;
+}
+
 static int make_plan(const char *root, const struct options *o, struct plan *p)
 {
 	if (!has_id_file(root, o) || find_system(root, o, p))
+		return -1;
+	if (o->live && !is_running_kernel(root, o))
 		return -1;
 	find_data(root, o, p);
 	find_metadata(root, o, p);
@@ -1872,12 +1922,27 @@ static int find_source_disk(char *disk, size_t len)
 	return sscanf(line + 5, "%63s", name) == 1 ? disk_of(name, disk, len) : -1;
 }
 
+/* A partition with less room than this fills up in one boot (a DD-written ISO's own ESP is sized to
+ * its files), and the logger then dies: it is not a place for the logs. */
+#define LOG_STICK_MIN_FREE (64ULL << 20)
+
+static int has_room_for_logs(const char *mount_point)
+{
+	struct statfs st;
+	return !statfs(mount_point, &st) && (uint64_t)st.f_bavail * (uint64_t)st.f_bsize >= LOG_STICK_MIN_FREE;
+}
+
 static int mount_log_stick(const char *dev)
 {
 	static const char *const FAT[] = { "vfat", "exfat" };
-	for (size_t i = 0; i < sizeof FAT / sizeof *FAT; i++)
-		if (!mount(dev, LOG_STICK_MOUNT, FAT[i], MS_NOATIME, NULL))
+	for (size_t i = 0; i < sizeof FAT / sizeof *FAT; i++) {
+		if (mount(dev, LOG_STICK_MOUNT, FAT[i], MS_NOATIME, NULL))
+			continue;
+		if (has_room_for_logs(LOG_STICK_MOUNT))
 			return 0;
+		say("skip %s for the boot logs: less than 64 MB free", dev);
+		umount(LOG_STICK_MOUNT);
+	}
 	return -1;
 }
 
@@ -2154,6 +2219,11 @@ static int mount_chosen_target(const char *source_disk)
 	const struct log_target *t = &list[chosen - 1];
 	if (mount(t->dev, LOG_STICK_MOUNT, t->fstype, MS_NOATIME, NULL)) {
 		say("cannot mount %s for the boot logs: %s", t->dev, strerror(errno));
+		return -1;
+	}
+	if (!has_room_for_logs(LOG_STICK_MOUNT)) {
+		say("skip %s for the boot logs: less than 64 MB free", t->dev);
+		umount(LOG_STICK_MOUNT);
 		return -1;
 	}
 	say("boot logs go to %s", t->dev);
