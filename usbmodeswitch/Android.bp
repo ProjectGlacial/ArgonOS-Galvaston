@@ -1,0 +1,14 @@
+// A USB Wi-Fi dongle in "driver CD" mode (Realtek RTL8821CU and others) is a mass-storage disk until it gets
+// one SCSI eject. See README.md, "Wi-Fi".
+cc_binary {
+    name: "pc-usb-modeswitch",
+    vendor: true,
+    srcs: ["pc_usb_modeswitch.c"],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    shared_libs: ["liblog"],
+    init_rc: ["pc-usb-modeswitch.rc"],
+}

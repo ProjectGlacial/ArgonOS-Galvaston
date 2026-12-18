@@ -1,0 +1,6 @@
+# Switches USB Wi-Fi dongles out of their driver CD mode, the ones plugged in at boot and the ones plugged in
+# later (usbmodeswitch/). Root: it opens /dev/bus/usb/*.
+service pc-usb-modeswitch /vendor/bin/pc-usb-modeswitch
+    class late_start
+    user root
+    group root

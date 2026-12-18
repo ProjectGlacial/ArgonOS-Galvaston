@@ -62,3 +62,6 @@
 /(vendor|system/vendor)/bin/hw/android\.hardware\.camera\.provider-service\.lineage u:object_r:hal_camera_default_exec:s0
 /dev/media[0-9]+ u:object_r:video_device:s0
 /dev/v4l-subdev[0-9]+ u:object_r:video_device:s0
+
+# USB Wi-Fi dongles in driver CD mode (usbmodeswitch/).
+/(vendor|system/vendor)/bin/pc-usb-modeswitch u:object_r:pc_usb_modeswitch_exec:s0
