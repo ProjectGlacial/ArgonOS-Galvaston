@@ -109,4 +109,9 @@
   <remove-project name="platform/external/rust/cros-libva" />
   <project path="external/rust/cros-libva" name="android_external_rust_cros-libva" remote="pc" revision="lineage-24.0"
            groups="pdk" />
+  <!-- Mesa: our fork of AOSP's external/mesa3d, branch lineage-24.0 = AOSP plus our fixes (nouveau #340, VMs #358,
+       hasvk #378 #387, the panel's render node #398). -->
+  <remove-project name="platform/external/mesa3d" />
+  <project path="external/mesa3d" name="android_external_mesa3d" remote="pc" revision="lineage-24.0"
+           groups="pdk-cw-fs,pdk-fs" />
 </manifest>
