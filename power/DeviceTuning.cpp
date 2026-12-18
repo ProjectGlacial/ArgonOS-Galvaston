@@ -37,10 +37,22 @@ constexpr char kDmiVendor[] = "/sys/class/dmi/id/sys_vendor";
 constexpr char kDmiProduct[] = "/sys/class/dmi/id/product_name";
 constexpr char kDockKeyboardId[] = "0603:0002";  // the dock's keyboard and touchpad, one composite
 
+// The Surface keyboard covers (Type Cover, Go and Pro) are Microsoft USB devices, vendor 045e, and
+// they only exist on a Surface, whose DMI vendor is Microsoft Corporation. Their touchpad shows up
+// as a boot mouse interface, like the mouse of a wireless receiver does, and sysfs has no other
+// difference to read, so the cover is told apart by what it is plugged into (#416).
+constexpr char kSurfaceDmiVendor[] = "Microsoft Corporation";
+constexpr char kMicrosoftUsbVendor[] = "045e";
+
 bool isFlex10A() {
     static const bool flex10a =
             readValue(kDmiVendor) == "MobileDemand" && readValue(kDmiProduct) == "Flex10A";
     return flex10a;
+}
+
+bool isSurface() {
+    static const bool surface = readValue(kDmiVendor) == kSurfaceDmiVendor;
+    return surface;
 }
 
 std::string readUsbId(const std::string& device) {
@@ -86,6 +98,28 @@ bool hasKeyboardInterface(const std::string& device, const std::vector<std::stri
         }
     }
     return false;
+}
+
+// Whether the device has a boot mouse interface (HID class, protocol 2). A wireless mouse receiver
+// has one, and often a boot keyboard interface too (media and macro keys), so a keyboard interface
+// alone does not make it a keyboard: asleep after 3 s, the first move of the mouse lagged or was
+// lost (#416).
+bool hasMouseInterface(const std::string& device, const std::vector<std::string>& entries) {
+    const std::string prefix = device + ":";
+    for (const std::string& entry : entries) {
+        if (entry.rfind(prefix, 0) != 0) continue;
+        const std::string path = std::string(kUsbDevices) + "/" + entry;
+        if (readValue(path + "/bInterfaceClass") == "03" &&
+            readValue(path + "/bInterfaceProtocol") == "02") {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isSurfaceKeyboardCover(const std::string& device) {
+    return isSurface() && readValue(std::string(kUsbDevices) + "/" + device + "/idVendor") ==
+                                  kMicrosoftUsbVendor;
 }
 
 }  // namespace
@@ -224,7 +258,10 @@ void DeviceTuning::addUsbDevices(std::vector<Knob>& knobs) {
 // controller then reaches D3, which s2idle's deepest state (S0ix) needs, and it saves about 0.8 W.
 // The kernel only suspends an open HID device that may wake the system, so wakeup is turned on;
 // that is the usual meaning of a keyboard here. A device without a wakeup switch (no remote wakeup)
-// and every other HID device stay awake.
+// and every other HID device stay awake. So does a device with a mouse interface that is not a
+// Surface cover: a mouse receiver with media keys looks like a keyboard too, and a mouse that
+// sleeps lags on its first move (#416). The cover's touchpad is a mouse interface as well, which is
+// why the cover is let through by what it is.
 void DeviceTuning::addUsbKeyboard(std::vector<Knob>& knobs, const std::string& entry,
                                   const std::vector<std::string>& entries) {
     const std::string base = std::string(kUsbDevices) + "/" + entry + "/power/";
@@ -232,6 +269,7 @@ void DeviceTuning::addUsbKeyboard(std::vector<Knob>& knobs, const std::string& e
     // would turn remote wakeup off too.
     if (isFlex10A() && readUsbId(entry) == kDockKeyboardId) return;
     if (!exists(base + "wakeup") || !hasKeyboardInterface(entry, entries)) return;
+    if (hasMouseInterface(entry, entries) && !isSurfaceKeyboardCover(entry)) return;
     knobs.push_back({base + "wakeup", {"enabled"}, "disabled"});
     knobs.push_back({base + "autosuspend_delay_ms", {kKeyboardAutosuspendMs}, "2000"});
     knobs.push_back({base + "control", {"auto"}, "on"});
