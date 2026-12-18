@@ -103,6 +103,10 @@
        intel/intel-vaapi-driver 2.4.1 with an Android.bp. -->
   <project path="external/intel-vaapi-driver" name="android_external_intel-vaapi-driver" remote="pc"
            revision="lineage-24.0" />
-  <project path="system/desktop/cros-codecs" name="platform/system/cros-codecs" remote="aosp"
-           revision="5ff6d693ffae0b36935b8fc13092c733b4c2646f" />
+  <!-- cros-codecs and cros-libva: our forks of chromeos/cros-codecs and chromeos/cros-libva, branch lineage-24.0 =
+       the AOSP versions plus our commits (DRM_PRIME v1 import for i965, decoder fixes). -->
+  <project path="system/desktop/cros-codecs" name="android_system_cros-codecs" remote="pc" revision="lineage-24.0" />
+  <remove-project name="platform/external/rust/cros-libva" />
+  <project path="external/rust/cros-libva" name="android_external_rust_cros-libva" remote="pc" revision="lineage-24.0"
+           groups="pdk" />
 </manifest>
