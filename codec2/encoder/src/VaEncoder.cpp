@@ -559,7 +559,7 @@ pc_vaenc_status VaEncoder::nextPacket(pc_vaenc_packet *packet) {
     // Drivers write headers of their own from ours: radeonsi turns the 8x8 transform off in the PPS
     // when the engine has none. What a player needs is what is in the stream.
     const size_t headers = item.is_key ? countHeaderBytes(packet_) : 0;
-    if (headers > 0) csd_.assign(packet_.begin(), packet_.begin() + static_cast<ptrdiff_t>(headers));
+    if (headers > 0) csd_ = extractH264Csd(packet_, headers);
 
     packet->data = packet_.data();
     packet->size = packet_.size();
@@ -567,6 +567,7 @@ pc_vaenc_status VaEncoder::nextPacket(pc_vaenc_packet *packet) {
     packet->is_key = item.is_key;
     packet->csd = csd_.data();
     packet->csd_size = csd_.size();
+    packet->headers_size = headers;
     return PC_VAENC_OK;
 }
 

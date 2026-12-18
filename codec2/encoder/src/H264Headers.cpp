@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 #include "BitWriter.h"
 
@@ -257,6 +258,27 @@ size_t countHeaderBytes(const std::vector<uint8_t> &packet) {
         at = findNextNal(packet, at + code);
     }
     return at;
+}
+
+std::vector<uint8_t> extractH264Csd(const std::vector<uint8_t> &packet, size_t headers) {
+    using Range = std::pair<size_t, size_t>;
+    Range sps = {0, 0};
+    Range pps = {0, 0};
+    size_t at = 0;
+    while (at < headers) {
+        const size_t code = isStartCode(packet, at) ? 3 : 4;
+        const size_t next = std::min(findNextNal(packet, at + code), headers);
+        const uint8_t type = packet[at + code] & kNalTypeMask;
+        if (type == kNalTypeSps) sps = {at, next};
+        if (type == kNalTypePps) pps = {at, next};
+        at = next;
+    }
+    const bool isPair = sps.second > sps.first && pps.second > pps.first;
+    if (!isPair) return std::vector<uint8_t>(packet.begin(), packet.begin() + headers);
+
+    std::vector<uint8_t> out(packet.begin() + sps.first, packet.begin() + sps.second);
+    out.insert(out.end(), packet.begin() + pps.first, packet.begin() + pps.second);
+    return out;
 }
 
 }  // namespace pcvaenc
