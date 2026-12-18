@@ -27,13 +27,6 @@ constexpr useconds_t kRetrySleepUs = 1000;
 // The producer's fence (the GPU that drew the frame) is signalled within a frame or two.
 constexpr c2_nsecs_t kFenceTimeoutNs = 1000000000;
 
-// What the packet has before the picture: the library gives the headers of a key frame as its csd.
-size_t countHeaderBytes(const pc_vaenc_packet &packet) {
-    const bool isInside = packet.csd_size > 0 && packet.csd_size < packet.size &&
-                          memcmp(packet.data, packet.csd, packet.csd_size) == 0;
-    return isInside ? packet.csd_size : 0;
-}
-
 }  // namespace
 
 PcEncoder::PcEncoder(const char *name, c2_node_id_t id,
@@ -322,7 +315,7 @@ bool PcEncoder::flushPackets() {
 // the SPS and PPS the library puts before an IDR frame are left out (the csd has them).
 c2_status_t PcEncoder::deliver(const pc_vaenc_packet &packet) {
     const size_t skip = packet.is_key && !mIsPrependHeader
-                                ? countHeaderBytes(packet)
+                                ? packet.headers_size
                                 : 0;
     const size_t size = skip < packet.size ? packet.size - skip : packet.size;
     const uint8_t *data = skip < packet.size ? packet.data + skip : packet.data;

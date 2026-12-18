@@ -72,4 +72,8 @@ std::vector<uint8_t> buildH264Csd(const std::vector<uint8_t> &sps, const std::ve
 // How many bytes of SPS and PPS an Annex B packet starts with.
 size_t countHeaderBytes(const std::vector<uint8_t> &packet);
 
+// The first `headers` bytes of the packet cut down to one SPS then one PPS: the last of each, the
+// pair the picture after them uses. A run with one pair comes back as it is.
+std::vector<uint8_t> extractH264Csd(const std::vector<uint8_t> &packet, size_t headers);
+
 }  // namespace pcvaenc

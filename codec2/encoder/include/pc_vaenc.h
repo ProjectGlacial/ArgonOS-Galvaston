@@ -130,6 +130,9 @@ struct pc_vaenc_packet {
      * too. */
     const uint8_t *csd;
     size_t csd_size;
+    /* How many bytes of SPS and PPS data starts with: 0 when it has none. A driver may write more
+     * than one pair, so this can be longer than csd_size, and csd need not be a prefix of data. */
+    size_t headers_size;
 };
 
 /* What the driver of the render node can do for the codec. Opens and closes it. */
