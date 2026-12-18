@@ -1,0 +1,14 @@
+# pc-usb-modeswitch (usbmodeswitch/): sends the eject that turns a USB Wi-Fi dongle from its driver CD into the
+# adapter. It listens for kernel uevents, reads /sys/bus/usb and opens /dev/bus/usb/BBB/DDD.
+type pc_usb_modeswitch, domain;
+type pc_usb_modeswitch_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(pc_usb_modeswitch)
+
+allow pc_usb_modeswitch self:netlink_kobject_uevent_socket create_socket_perms_no_ioctl;
+r_dir_file(pc_usb_modeswitch, sysfs)
+r_dir_file(pc_usb_modeswitch, sysfs_usb)
+allow pc_usb_modeswitch device:dir search;
+allow pc_usb_modeswitch usb_device:dir search;
+allow pc_usb_modeswitch usb_device:chr_file rw_file_perms;
+# The usbfs ioctls (magic 'U').
+allowxperm pc_usb_modeswitch usb_device:chr_file ioctl { 0x5500-0x55ff };

@@ -323,6 +323,7 @@ PRODUCT_PACKAGES += \
     wpa_supplicant \
     hostapd \
     pc-radios.sh \
+    pc-usb-modeswitch \
     pc-oled.sh \
     android.hardware.bluetooth-service.default
 # Brightness of the Samsung Galaxy Book 12's OLED panel (lights/pc-oled.sh): the tool is our fork of Teetoow's
