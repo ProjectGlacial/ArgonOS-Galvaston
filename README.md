@@ -1362,6 +1362,10 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   `apple` for an HTTP error from Apple's server, `damaged` for a bad download or checksum, `storage`, `tools`), and
   Diagnostics shows the matching sentence. The service runs as `root` in init's shell domain while SELinux is
   permissive; it needs its own domain (network, `/metadata`, `/data/local/tmp`, the properties) before enforcing.
+- **One GPU draws everything** (#398, `rootdir/pc-gpu-power.sh`): the script also publishes the render node of the GPU that
+  drives the panel as `vendor.pc.gpu.render_node` (for example `/dev/dri/renderD129`). Mesa's Vulkan loader (RADV, ANV,
+  hasvk, NVK), its EGL and the codec2 service use that node only, so a laptop with an AMD iGPU and an AMD dGPU no longer
+  draws Chrome and Unity into buffers minigbm allocated on the other GPU (scrambled tiles). One GPU: nothing changes.
 - **Discrete GPU off when idle** (#189, `rootdir/pc-gpu-power.sh`, post-fs, before the composer opens the cards):
   - *MacBook with gmux* (apple-gmux, built in: `kernel/config.d/gmux.config`): the firmware leaves the panel mux on the
     discrete Radeon when the system is not macOS, so i915 cannot read the eDP link ("failed to retrieve link

@@ -43,8 +43,9 @@ std::string readDriverName(const char *node);
 bool isHwDecodeHeldBack(const char *node);
 
 /*
- * The first of /dev/dri/renderD128..135 the probe accepts, or nothing. TODO: with two GPUs the
- * component and gralloc may pick different ones, and the buffers then cannot be imported.
+ * The render node of the GPU that drives the panel (vendor.pc.gpu.render_node, set by pc-gpu-power.sh) when
+ * the probe accepts it, so the component and gralloc use the same GPU (#398). Otherwise the first of
+ * /dev/dri/renderD128..135 the probe accepts, or nothing.
  */
 std::optional<PcRenderNode> findRenderNode(const PcNodeProbe &probe);
 

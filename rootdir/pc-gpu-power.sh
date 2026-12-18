@@ -30,6 +30,18 @@ render_on_panel_gpu() {
     done
 }
 
+# The render node of the GPU that drives the panel. With two GPUs of one driver (AMD iGPU + AMD dGPU) the driver name
+# does not tell them apart: Vulkan (ANGLE in Chrome), EGL and the codec2 service all open this node, so every
+# buffer is drawn by the GPU that minigbm allocated it on (#398). Left unset when the node cannot be found.
+publish_render_node() {
+    for node in "$1"/device/drm/renderD*; do
+        [ -e "$node" ] || continue
+        setprop vendor.pc.gpu.render_node "/dev/dri/$(basename "$node")"
+        log "render node of the panel's GPU: /dev/dri/$(basename "$node")"
+        return 0
+    done
+}
+
 render_on_connected_panel() {
     for status in /sys/class/drm/card*-eDP-*/status /sys/class/drm/card*-LVDS-*/status \
         /sys/class/drm/card*-DSI-*/status; do
@@ -39,6 +51,7 @@ render_on_connected_panel() {
         [ -n "$driver" ] || continue
         setprop drm.gpu.vendor_name "$driver"
         log "OpenGL on the panel's GPU: $driver"
+        publish_render_node "$card"
         return 0
     done
     return 1

@@ -18,6 +18,7 @@ constexpr int kLastRenderMinor = 135;
 constexpr char kDriverKey[] = "DRIVER=";
 constexpr char kXeDriver[] = "xe";
 constexpr char kXeSwitch[] = "persist.vendor.pc.hwvideo.xe";
+constexpr char kPanelNodeProp[] = "vendor.pc.gpu.render_node";
 
 }  // namespace
 
@@ -36,6 +37,11 @@ bool isHwDecodeHeldBack(const char *node) {
 }
 
 std::optional<PcRenderNode> findRenderNode(const PcNodeProbe &probe) {
+    char panelNode[PROPERTY_VALUE_MAX] = {};
+    if (property_get(kPanelNodeProp, panelNode, "") > 0) {
+        std::optional<PcNodeCaps> caps = probe(panelNode);
+        if (caps) return PcRenderNode{panelNode, *caps};
+    }
     for (int minor = kFirstRenderMinor; minor <= kLastRenderMinor; minor++) {
         const std::string node = "/dev/dri/renderD" + std::to_string(minor);
         std::optional<PcNodeCaps> caps = probe(node.c_str());
