@@ -35,6 +35,7 @@ PRODUCT_PACKAGES += \
     vulkan.nouveau \
     vulkan.virtio \
     iHD_drv_video \
+    i965_drv_video \
     vainfo \
     pc_radeonsi_drv_video \
     pc_r600_drv_video \

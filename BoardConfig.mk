@@ -52,7 +52,8 @@ BOARD_MESA3D_LLVM_VERSION := 16.0.0
 BOARD_MESA3D_VULKAN_DRIVERS := amd intel intel_hasvk nouveau virtio
 BOARD_MESA3D_BUILD_LIBGBM := true
 BOARD_MESA3D_AMD_USE_LLVM := false
-# VA-API for hardware video (radeonsi on AMD; Intel uses iHD_drv_video from intel-media-driver). The drivers
+# VA-API for hardware video (radeonsi on AMD; Intel uses iHD_drv_video from intel-media-driver for Broadwell and
+# newer and i965_drv_video from intel-vaapi-driver for older GPUs, libva tries iHD first). The Mesa drivers
 # are in libgallium_dri.so; aospext links <driver>_drv_video.so to it in vendor/lib64, where libva looks.
 BOARD_MESA3D_GALLIUM_VA := enabled
 BOARD_MESA3D_VIDEO_CODECS := all

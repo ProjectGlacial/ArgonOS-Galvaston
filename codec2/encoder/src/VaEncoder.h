@@ -108,6 +108,9 @@ private:
     VAContextID context_id_ = VA_INVALID_ID;
     VAConfigID vpp_config_id_ = VA_INVALID_ID;
     VAContextID vpp_context_id_ = VA_INVALID_ID;
+    // Whether the driver imports dmabufs as DRM_PRIME_2. i965 (Intel before Broadwell) only has
+    // the older DRM_PRIME, with the layout in VASurfaceAttribExternalBuffers.
+    bool is_prime_2_ = true;
 
     // Reconstructed pictures: the one being made, and the one it refers to.
     VASurfaceID recon_[2] = {VA_INVALID_SURFACE, VA_INVALID_SURFACE};

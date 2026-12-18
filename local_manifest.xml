@@ -99,6 +99,10 @@
        Neither is in the android-17 manifest; pinned to their newest AOSP commits. -->
   <project path="external/intel-media-driver" name="platform/external/intel-media-driver" remote="aosp"
            revision="6dcbb7cdb5d3a325457ef517092c7dcd6a01f142" />
+  <!-- i965 VA-API driver for Intel GPUs older than Broadwell (iHD does not support them); our fork of
+       intel/intel-vaapi-driver 2.4.1 with an Android.bp. -->
+  <project path="external/intel-vaapi-driver" name="android_external_intel-vaapi-driver" remote="pc"
+           revision="lineage-24.0" />
   <project path="system/desktop/cros-codecs" name="platform/system/cros-codecs" remote="aosp"
            revision="5ff6d693ffae0b36935b8fc13092c733b4c2646f" />
 </manifest>

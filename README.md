@@ -73,6 +73,12 @@ Forks: [minigbm](https://github.com/mateusseiboth/android_external_minigbm) keep
 (from android-generic) with Android 17's build files plus AIDL/stable-C `gbm_mesa` variants;
 [aospext](https://github.com/mateusseiboth/android_glodroid_aospext) builds radeonsi without LLVM, links
 llvmpipe to the LLVM 16 of AOSP's SwiftShader (`libLLVM16_swiftshader`) and only pulls libva when VA is enabled.
+[intel-vaapi-driver](https://github.com/mateusseiboth/android_external_intel-vaapi-driver) is Intel's archived i965
+VA-API driver (2.4.1) with an `Android.bp`, shipped as `i965_drv_video` next to `iHD_drv_video` (intel-media-driver,
+Broadwell and newer): Sandy Bridge, Ivy Bridge, Haswell and Bay Trail get hardware video decode and encode from it.
+libva tries iHD first and falls back to i965. i965 imports dmabufs only as `DRM_PRIME`, so the H.264 encoder
+(`codec2/encoder`) falls back to that import when the driver does not list `DRM_PRIME_2`; the decoders
+(cros-codecs) need `DRM_PRIME_2` and do not use such a driver.
 
 ## Apps and projects
 
