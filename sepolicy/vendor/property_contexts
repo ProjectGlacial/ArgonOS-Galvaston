@@ -71,5 +71,8 @@ vendor.pc.crypto.type u:object_r:vendor_pc_crypto_prop:s0 exact string
 # Set by pc-gpu-power.sh (rootdir/): off when a MacBook's discrete GPU was switched off, back when it took the panel back.
 vendor.pc.dgpu u:object_r:vendor_pc_dgpu_prop:s0 exact string
 
+# Set by pc-gpu-power.sh (rootdir/): the render node of the GPU that drives the panel, for Mesa and the codec2 service.
+vendor.pc.gpu.render_node u:object_r:vendor_pc_gpu_prop:s0 exact string
+
 # Set by the display HAL (drm_hwcomposer): whether the primary display is a monitor (1) or the PC's own panel (0).
 vendor.pc.display.primary_is_monitor u:object_r:vendor_pc_display_prop:s0 exact bool

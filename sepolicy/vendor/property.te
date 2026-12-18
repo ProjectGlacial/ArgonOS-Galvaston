@@ -33,6 +33,11 @@ vendor_internal_prop(vendor_pc_crypto_prop)
 # What pc-gpu-power.sh did with the discrete GPU (off or back), for the log and the bug reports.
 vendor_internal_prop(vendor_pc_dgpu_prop)
 
+# The render node of the GPU that drives the panel (/dev/dri/renderD129), set by pc-gpu-power.sh. Read by every process that
+# opens a GPU: apps (Vulkan, EGL), SurfaceFlinger and the codec2 service (#398).
+vendor_public_prop(vendor_pc_gpu_prop)
+get_prop(domain, vendor_pc_gpu_prop)
+
 # Set by the display HAL: 1 when the primary display (the one with the taskbar) is a monitor, 0 when it is the PC's own panel.
 # Settings and the window manager cannot tell it from the display type, which is internal for the primary either way.
 vendor_restricted_prop(vendor_pc_display_prop)
