@@ -7,6 +7,8 @@
 #include "Sysfs.h"
 
 #include <android-base/logging.h>
+#include <android-base/properties.h>
+#include <android-base/strings.h>
 
 #include <array>
 
@@ -124,13 +126,14 @@ bool isSurfaceKeyboardCover(const std::string& device) {
 
 }  // namespace
 
-DeviceTuning::DeviceTuning(bool valuesAreDefaults) : valuesAreDefaults_(valuesAreDefaults) {}
-
 void DeviceTuning::apply(bool onBattery) {
     LOG(INFO) << (onBattery ? "on battery: device power saving" : "on AC: device defaults");
+    // Before the policy is written: this is the only time the links show what the firmware chose.
+    rememberFirmwareL1();
     for (const Knob& knob : knobs()) {
         onBattery ? toBattery(knob) : toAc(knob);
     }
+    batteryApplied_ = onBattery;
     if (onBattery) return;
     // Once AC has put every knob back, what the knobs hold are AC values again, worth saving.
     // Values of devices unplugged on battery go too: a new device on that port has its own.
@@ -194,13 +197,23 @@ static constexpr char kStorageControllerClass[] = "0x01";
 // end shows a link and Android never sees one. An idle card costs little; a cable that does nothing is a
 // broken network. Wi-Fi cards (0x0280) are not matched.
 static constexpr char kEthernetControllerClass[] = "0x0200";
-// The one SSD whose link did not come back from L1 on battery: the Samsung AHCI SSD of the MacBook Air
-// 7,2 (APPLE SSD SM0256, #184). It keeps L1 off on battery. Every other drive keeps L1, which an NVMe
-// link spends most of its time in (#351).
+// A storage link keeps the L1 state its firmware gave it. The policy written on battery
+// (powersupersave) turns L1 on for every link, also for one the firmware left off, and some drives do
+// not come back from it: the Samsung AHCI SSD of the MacBook Air 7,2 (#184) left the bus and init died
+// with SIGBUS; the DRAM-less SSD of an HP 245 G8 (AMD AHCI 1022:7901, #410) stopped writing the second
+// the charger came out. A link the firmware left with L1 on (an NVMe link spends most of its time in
+// L1) keeps it, which is what #351 asked for. The L1 state is read before the policy is written, and
+// the addresses of the links with L1 off are kept in this property for a HAL that restarts on battery.
+static constexpr char kL1OffProp[] = "vendor.pc.power.l1_off";
+// The MacBook's SSD stays off even if its firmware had L1 on: the log of #184 never showed that state.
 static constexpr char kNoL1StorageId[] = "0x144d:0xa801";
 
 static std::string readPciId(const std::string& base) {
     return readValue(base + "/vendor") + ":" + readValue(base + "/device");
+}
+
+static bool isStorageController(const std::string& base) {
+    return readValue(base + "/class").rfind(kStorageControllerClass, 0) == 0;
 }
 
 static bool isSleepingWithS3() {
@@ -224,8 +237,8 @@ void DeviceTuning::addPciDevices(std::vector<Knob>& knobs) {
         if (isSleepingWithS3() && isAwakePciClass(pciClass)) continue;
         if (pciClass.rfind(kStorageControllerClass, 0) == 0) {
             // Last in the list, so it wins over the global policy written first.
-            if (readPciId(base) == kNoL1StorageId) {
-                knobs.push_back({base + "/link/l1_aspm", {"0"}, "1"});
+            if (l1Off_.count(device) > 0 || readPciId(base) == kNoL1StorageId) {
+                knobs.push_back({base + "/link/l1_aspm", {"0"}, "0", false});
             }
             continue;
         }
@@ -237,6 +250,34 @@ void DeviceTuning::addPciDevices(std::vector<Knob>& knobs) {
             if (isFlex10A()) knobs.push_back({base + "/d3cold_allowed", {"0"}, "1"});
         }
     }
+}
+
+DeviceTuning::DeviceTuning(bool valuesAreDefaults) : valuesAreDefaults_(valuesAreDefaults) {
+    // The property outlives the HAL until reboot, as the kernel's ASPM state does.
+    for (const std::string& address :
+         android::base::Split(android::base::GetProperty(kL1OffProp, ""), ",")) {
+        if (!address.empty()) l1Off_.insert(address);
+    }
+}
+
+// Reads each storage link's L1 state the first time it is seen, while it is still the firmware's: on
+// AC, or on battery before the battery side has been applied. A link that shows up later on battery
+// (hot plug) already carries the policy and counts as L1 on. After a restart on battery with the
+// battery values left behind, the property has the answer.
+void DeviceTuning::rememberFirmwareL1() {
+    if (!valuesAreDefaults_ || batteryApplied_) return;
+    bool changed = false;
+    for (const std::string& device : listDir(kPciDevices)) {
+        const std::string base = std::string(kPciDevices) + "/" + device;
+        if (!isStorageController(base) || !l1Seen_.insert(device).second) continue;
+        if (readValue(base + "/link/l1_aspm") != "0") continue;
+        changed = l1Off_.insert(device).second || changed;
+    }
+    if (changed) saveL1Off();
+}
+
+void DeviceTuning::saveL1Off() const {
+    android::base::SetProperty(kL1OffProp, android::base::Join(l1Off_, ","));
 }
 
 void DeviceTuning::addUsbDevices(std::vector<Knob>& knobs) {
@@ -291,7 +332,7 @@ void DeviceTuning::suspendUnboundPci() {
 
 void DeviceTuning::toBattery(const Knob& knob) {
     if (!exists(knob.path)) return;
-    if (valuesAreDefaults_ && saved_.count(knob.path) == 0) {
+    if (knob.restores && valuesAreDefaults_ && saved_.count(knob.path) == 0) {
         saved_[knob.path] = readCurrentChoice(knob.path);
     }
     for (const std::string& value : knob.battery) {
@@ -300,6 +341,10 @@ void DeviceTuning::toBattery(const Knob& knob) {
 }
 
 void DeviceTuning::toAc(const Knob& knob) {
+    if (!knob.restores) {
+        writeValue(knob.path, knob.ac);
+        return;
+    }
     auto saved = saved_.find(knob.path);
     if (saved != saved_.end()) {
         writeValue(knob.path, saved->second);
