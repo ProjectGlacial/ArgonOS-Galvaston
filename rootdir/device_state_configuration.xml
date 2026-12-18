@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Device states of a laptop, read by DeviceStateProviderImpl from /vendor/etc/devicestate/ (#279).
+  The first state whose conditions hold wins, so the order of the identifiers matters:
+
+  1 DOCKED     lid closed and a monitor connected: the monitor becomes the default display (the
+               built-in panel turns off) through LogicalDisplayMapper, which needs the aconfig flag
+               change_default_display_lid_closed (vendor/pc/ui flags). A DOCKED state also needs a
+               monitor: DeviceStateProviderImpl adds that condition by itself.
+  2 LID_CLOSED lid closed, no monitor: nothing changes, PhoneWindowManager puts the PC to sleep.
+  3 LID_OPEN   no condition, so a PC without a lid switch, or with one that never reports, stays here.
+-->
+<device-state-config>
+    <device-state>
+        <identifier>1</identifier>
+        <name>DOCKED</name>
+        <properties>
+            <property>com.android.server.policy.PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_LID_CLOSED</property>
+            <property>com.android.server.policy.PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_DOCKED</property>
+        </properties>
+        <conditions>
+            <lid-switch>
+                <open>false</open>
+            </lid-switch>
+        </conditions>
+    </device-state>
+    <device-state>
+        <identifier>2</identifier>
+        <name>LID_CLOSED</name>
+        <properties>
+            <property>com.android.server.policy.PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_LID_CLOSED</property>
+        </properties>
+        <conditions>
+            <lid-switch>
+                <open>false</open>
+            </lid-switch>
+        </conditions>
+    </device-state>
+    <device-state>
+        <identifier>3</identifier>
+        <name>LID_OPEN</name>
+        <properties>
+            <property>com.android.server.policy.PROPERTY_LAPTOP_HARDWARE_CONFIGURATION_LID_OPEN</property>
+        </properties>
+    </device-state>
+</device-state-config>
