@@ -22,7 +22,7 @@
  * converter whose digital output stays disabled until the PCM's "IEC958 Playback Switch" is on: the HAL
  * opens the PCM and the frames advance, but the converter sends no audio to the display (on Linux alsactl
  * or the sound server turns the switch on). There is one switch for each display PCM, and every one goes on.
- * A Bay Trail or Cherry Trail SST card (#328) also gets the DSP's route switches and the levels of its ES8316, NAU88L24 or RT5640.
+ * A Bay Trail or Cherry Trail SST card (#328) also gets the DSP's route switches and the levels of its ES8316, NAU88L24, RT5640, RT5645 or RT5650.
  * "pc-mixer CARD digital" sets only those switches, for the cards that have no analog output.
  * "pc-mixer CARD mic" follows the microphone jacks of a codec whose capture has one source at a time (#342, #387).
  */
@@ -306,6 +306,43 @@ static const struct { const char *name; int value; } RT5640_LEVELS[] = {
 	{ "Stereo ADC MIXL ADC1 Switch", 1 }, { "Stereo ADC MIXR ADC1 Switch", 1 },
 };
 
+/*
+ * The RT5645 and RT5650 of the Cherry Trail boards (cht-bsw-rt5645, chtrt5650, #395: a Dell Chromebook 11 3189)
+ * start with the DAC routes, the output mixers and the speaker and headphone switches off. alsa-ucm-conf
+ * codecs/rt5645 EnableSeq, SpeakerEnableSeq and HeadphonesEnableSeq, Intel/chtrt5650/HiFi.conf (Mic1: the
+ * internal DMIC through the ADC2 path). The speaker and the headphones both go on, as the other tables do:
+ * the headphone jack's own pin follows the plug. The headset microphone (IN1) is not set here.
+ */
+static const struct { const char *name; int value; } RT5645_LEVELS[] = {
+	{ "DAC1 L Mux", 0 /* IF1 DAC */ }, { "DAC1 R Mux", 0 /* IF1 DAC */ },
+	{ "DAC1 MIXL DAC1 Switch", 1 }, { "DAC1 MIXR DAC1 Switch", 1 },
+	{ "Stereo DAC MIXL DAC L1 Switch", 1 }, { "Stereo DAC MIXR DAC R1 Switch", 1 },
+	{ "DAC L2 Mux", 0 /* IF2 DAC */ }, { "DAC R2 Mux", 0 /* IF2 DAC */ },
+	{ "Mono DAC MIXL DAC L2 Switch", 1 }, { "Mono DAC MIXR DAC R2 Switch", 1 },
+	{ "DAC2 Playback Switch", 1 },
+	{ "HPOVOL MIXL DAC1 Switch", 1 }, { "HPOVOL MIXR DAC1 Switch", 1 },
+	{ "HPOVOL MIXL DAC2 Switch", 1 }, { "HPOVOL MIXR DAC2 Switch", 1 },
+	{ "HPO MIX HPVOL Switch", 1 }, { "HPOVOL L Switch", 1 }, { "HPOVOL R Switch", 1 },
+	{ "SPK MIXL DAC L1 Switch", 1 }, { "SPK MIXR DAC R1 Switch", 1 },
+	{ "SPK MIXL DAC L2 Switch", 1 }, { "SPK MIXR DAC R2 Switch", 1 },
+	{ "SPOL MIX SPKVOL L Switch", 1 }, { "SPOR MIX SPKVOL R Switch", 1 },
+	{ "SPKVOL L Switch", 1 }, { "SPKVOL R Switch", 1 },
+	{ "DAC1 Playback Volume", 77 }, { "Speaker ClassD Playback Volume", 4 },
+	{ "I2S2 Func Switch", 0 }, { "RT5650 IF1 ADC Mux", 0 },
+	{ "Ext Spk Switch", 1 }, { "Speaker Channel Switch", 1 }, { "Speaker Playback Volume", 31 },
+	{ "Headphone Switch", 1 }, { "Headphone Channel Switch", 1 }, { "Headphone Playback Volume", 25 },
+	{ "Stereo1 DMIC Mux", 0 }, { "Stereo1 ADC2 Mux", 1 /* DMIC */ }, { "ADC Capture Switch", 1 },
+	{ "ADC Capture Volume", 55 }, { "ADC Boost Capture Volume", 0 },
+	{ "Mono ADC Capture Volume", 55 }, { "Mono ADC Boost Capture Volume", 0 }, { "IN Capture Volume", 27 },
+	{ "Int Mic Switch", 1 },
+	{ "Sto1 ADC MIXL ADC2 Switch", 1 }, { "Sto1 ADC MIXR ADC2 Switch", 1 },
+};
+
+static int has_ctl(struct mixer *mixer, const char *name)
+{
+	return mixer_get_ctl_by_name(mixer, name) != NULL;
+}
+
 static int has_sst(struct mixer *mixer)
 {
 	for (unsigned i = 0; i < mixer_get_num_ctls(mixer); i++) {
@@ -320,6 +357,7 @@ static void set_sst(struct mixer *mixer)
 {
 	if (!has_sst(mixer))
 		return;
+	int is_rt5645 = has_ctl(mixer, "DAC1 MIXL DAC1 Switch");
 	for (unsigned i = 0; i < mixer_get_num_ctls(mixer); i++) {
 		struct mixer_ctl *ctl = mixer_get_ctl(mixer, i);
 		const char *name = mixer_ctl_get_name(ctl);
@@ -334,9 +372,12 @@ static void set_sst(struct mixer *mixer)
 		for (size_t j = 0; j < sizeof NAU8824_LEVELS / sizeof *NAU8824_LEVELS; j++)
 			if (!strcmp(name, NAU8824_LEVELS[j].name))
 				set_value(ctl, name, NAU8824_LEVELS[j].value);
-		for (size_t j = 0; j < sizeof RT5640_LEVELS / sizeof *RT5640_LEVELS; j++)
+		for (size_t j = 0; !is_rt5645 && j < sizeof RT5640_LEVELS / sizeof *RT5640_LEVELS; j++)
 			if (!strcmp(name, RT5640_LEVELS[j].name))
 				set_value(ctl, name, RT5640_LEVELS[j].value);
+		for (size_t j = 0; is_rt5645 && j < sizeof RT5645_LEVELS / sizeof *RT5645_LEVELS; j++)
+			if (!strcmp(name, RT5645_LEVELS[j].name))
+				set_value(ctl, name, RT5645_LEVELS[j].value);
 	}
 }
 
