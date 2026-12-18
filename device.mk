@@ -371,6 +371,7 @@ PRODUCT_COPY_FILES += \
 # 0627:0001).
 PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/touch/idc/Vendor_04f3_Product_009a.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_04f3_Product_009a.idc \
+    device/pc/pc_x86_64/touch/idc/Vendor_04f3_Product_0094.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_04f3_Product_0094.idc \
     device/pc/pc_x86_64/touch/idc/ALPS_semi_MT.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_0002_Product_0008_Version_0300.idc \
     device/pc/pc_x86_64/touch/idc/ALPS_semi_MT.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_0002_Product_0008_Version_0310.idc \
     device/pc/pc_x86_64/touch/idc/ALPS_semi_MT.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_0002_Product_0008_Version_0400.idc \
