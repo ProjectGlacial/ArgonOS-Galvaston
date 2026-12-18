@@ -435,15 +435,46 @@ def metadata_template(work):
     return ext4_template(work, METADATA_FS_BYTES, ['-L', 'metadata'])
 
 
+MICROCODE_PATH = 'kernel/x86/microcode'
+# The early loader reads these two names from the first, uncompressed segment of the initrd.
+MICROCODE_FILES = ('GenuineIntel.bin', 'AuthenticAMD.bin')
+
+
+def microcode_dir():
+    return Path(os.environ.get('PC_MICROCODE_DIR') or TOP / 'out/microcode')
+
+
+def build_microcode(work):
+    """The early microcode cpio (uncompressed newc) for the kernel's loader (#422): kernel/x86/microcode/GenuineIntel.bin
+    and AuthenticAMD.bin, from kernel/fetch_microcode.sh. Without them the CPU runs the firmware's old microcode."""
+    src = microcode_dir()
+    missing = [name for name in MICROCODE_FILES if not (src / name).is_file()]
+    if missing:
+        raise SystemExit(f'missing {", ".join(str(src / name) for name in missing)} '
+                         '(device/pc/pc_x86_64/kernel/fetch_microcode.sh)')
+    root = work / 'microcode'
+    target = root / MICROCODE_PATH
+    target.mkdir(parents=True)
+    for name in MICROCODE_FILES:
+        shutil.copyfile(src / name, target / name)
+    names = ['kernel', 'kernel/x86', MICROCODE_PATH] + [f'{MICROCODE_PATH}/{name}' for name in MICROCODE_FILES]
+    return subprocess.run(['cpio', '-o', '-H', 'newc', '--quiet', '-R', '0:0'], cwd=root, input=''.join(
+        f'{name}\n' for name in names).encode(), capture_output=True, check=True).stdout
+
+
 def build_initrd(out, work):
-    """initrd.img: a gzip'd newc cpio with the static pc-init as /pc-init and a one-line /init script that runs
+    """initrd.img: the early microcode cpio (build_microcode) followed by a gzip'd newc cpio with the static pc-init as /pc-init and a one-line /init script that runs
     it, the update screen's images in /update (initrd/update_screen.py) and the templates of the persistent data and
     of metadata.img.
 
     /init is a script on purpose: Ventoy 1.1.19 takes any kernel whose version text holds "android.google" (the
     compiler's URL) for Android-x86 and runs `sed -i` on /init to add a line after its first one. That line goes
     after the shebang and does no harm to a script; in a binary it shifted the ELF and the boot died with
-    "/init: not found"."""
+    "/init: not found".
+
+    The microcode comes first and uncompressed on purpose: the kernel's early loader looks only at the start of the
+    initrd, and the kernel unpacks the segments one after the other. GRUB, the installer and the updates handle
+    initrd.img as one opaque file, so nothing else changes."""
     root = work / 'initrd'
     root.mkdir()
     (root / PERSIST_TEMPLATE).parent.mkdir()
@@ -459,7 +490,7 @@ def build_initrd(out, work):
     names = ['init', 'pc-init', 'update'] + write_assets(root / 'update') + templates
     cpio = subprocess.run(['cpio', '-o', '-H', 'newc', '--quiet'], cwd=root, input=''.join(
         f'{name}\n' for name in names).encode(), capture_output=True, check=True).stdout
-    out.write_bytes(gzip.compress(cpio))
+    out.write_bytes(build_microcode(work) + gzip.compress(cpio))
 
 
 def main():

@@ -329,7 +329,7 @@ keeps the previous system behind the GRUB entry "previous system". The format is
 ```
 <partition>/lineage/
     kernel            bzImage
-    initrd.img        pc-init
+    initrd.img        CPU microcode cpio, then pc-init (gzip'd cpio)
     system.img        or system/ (the image's files extracted)
     system.old.img    previous system after an update (or system.old/)
     data.img          or userdata/ (created on first boot); encrypted only if asked at install (see Data encryption)
@@ -686,6 +686,25 @@ To get the logs of a live system that does not boot:
 2. Plug in both sticks and boot the live system.
 3. Let it run for a minute, then power off.
 4. Plug the second stick into a phone or a computer and send the `lineage-pc-logs` folder.
+
+## Early CPU microcode
+
+The CPU's own microcode is loaded by the kernel at the first stage of boot (#422: an Atom x5-Z8500 ran revision 0x358
+with 0x368 available and the kernel said "x86/CPU: Running old microcode"). `CONFIG_MICROCODE=y` and
+`CONFIG_BLK_DEV_INITRD=y` are set in `kernel/fedora-7.2.config` (Intel and AMD are both under `CONFIG_MICROCODE`
+in 7.2; late loading is off).
+
+`kernel/fetch_microcode.sh` downloads pinned releases (Intel `microcode-20261110` from
+Intel-Linux-Processor-Microcode-Data-Files, AMD `amd-ucode` of linux-firmware `20261124`, sha256 checked) into
+`out/microcode/` (`PC_MICROCODE_DIR`); nothing of it is committed. `build_initrd()` in `iso/build_iso.py` writes an
+uncompressed cpio with `kernel/x86/microcode/GenuineIntel.bin` and `AuthenticAMD.bin` and puts it in front of the
+gzip'd cpio, so `initrd.img` stays one file: the ISO, the installer, the updates and the patches carry it and no GRUB
+entry changed. The initrd is not covered by Secure Boot, which only signs the kernel and GRUB. The microcode itself is
+checked by the CPU. Intel's license (`out/microcode/LICENSE.intel-ucode`) allows redistributing the binaries.
+
+On a machine: `dmesg | grep microcode` shows `microcode: Current revision: 0x... -> 0x...` (or "updated early to") and
+no `Running old microcode` taint line; `cat /sys/devices/system/cpu/cpu0/microcode/version` shows the new revision.
+`dis_ucode_ldr` on the command line turns it off.
 
 ## Debugging a real PC
 
@@ -2411,7 +2430,7 @@ Not started, in rough order:
 
 | Path | What |
 |---|---|
-| `kernel/` | kernel config fragments, our kernel patches (`patches/`, and `patches-on-surface/` for files the linux-surface series adds), `kconfig.py` (merge/check against android-base.config), build and firmware scripts |
+| `kernel/` | kernel config fragments, `fetch_microcode.sh` (CPU microcode for the early loader), our kernel patches (`patches/`, and `patches-on-surface/` for files the linux-surface series adds), `kconfig.py` (merge/check against android-base.config), build and firmware scripts |
 | `initrd/` | `pc_init.c`, the initrd's `/init` |
 | `iso/` | `build_iso.py`: live ISO (BIOS and UEFI with Secure Boot); also builds the installed system's GRUB (`grubx64.efi`, and `grub-pc/` for BIOS) |
 | `secureboot/` | `make_keys.sh` (your key pair), `fetch_shim.sh` (Fedora's shim), `secureboot.py` (key and shim lookup, SBAT, layout), `sb_boot_test.py` (QEMU check) |
