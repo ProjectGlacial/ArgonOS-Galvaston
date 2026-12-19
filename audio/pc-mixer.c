@@ -17,8 +17,8 @@
  * An ASoC board (a Steam Deck's acp5x, #283: NAU8821 headset codec, two CS35L41 speaker amplifiers named
  * Left and Right) leaves each CS35L41's "AMP Enable" switch off, and the internal microphone's pin switch
  * is a control of the card too (the board's UCM profile turns them on). Those switches go on, and the rest of
- * that profile is set too (#434): each amplifier's DSP takes one channel, and the internal microphone records
- * while no headset is in.
+ * that profile is set too (#434): each amplifier's DSP takes one channel (back to ASP, mono, when the DSP's
+ * firmware did not load), and the internal microphone records while no headset is in.
  *
  * A display's sound (HDMI and DisplayPort, #283: a Steam Deck's monitor on USB-C) is made by an HD Audio
  * converter whose digital output stays disabled until the PCM's "IEC958 Playback Switch" is on: the HAL
@@ -304,6 +304,69 @@ static void set_acp5x(struct mixer *mixer)
 			set_bytes(mixer, "BIQ Coefficients", ACP5X_BIQ, sizeof ACP5X_BIQ);
 	}
 	set_jack_outputs(mixer, &ACP5X_JACK);
+}
+
+/*
+ * The preload of each CS35L41 loads its DSP's firmware (wm_adsp2_preloader_put waits for it), and a loaded firmware
+ * makes the DSP's coefficient controls ("Left DSP1 Protection ...", made a moment later by wm_adsp_ctl_work). With
+ * no firmware (a file missing, a load that failed) the DSP never plays, and "PCM Source" on DSP is silence: both
+ * amplifiers go back to ASP, which plays the left channel on both speakers, mono but not silent. tinyalsa reads the
+ * controls only when the mixer is opened, so the card is opened again on each look.
+ */
+static const char *const ACP5X_AMPS[] = { "Left", "Right" };
+
+static int is_dsp_coefficient(const char *name, const char *amp)
+{
+	char prefix[16], preload[32], firmware[32];
+	snprintf(prefix, sizeof prefix, "%s DSP1", amp);
+	snprintf(preload, sizeof preload, "%s Preload Switch", prefix);
+	snprintf(firmware, sizeof firmware, "%s Firmware", prefix);
+	return !strncmp(name, prefix, strlen(prefix)) && strcmp(name, preload) && strcmp(name, firmware);
+}
+
+static int has_dsp_coefficients(struct mixer *mixer, const char *amp)
+{
+	for (unsigned i = 0; i < mixer_get_num_ctls(mixer); i++) {
+		const char *name = mixer_ctl_get_name(mixer_get_ctl(mixer, i));
+		if (name && is_dsp_coefficient(name, amp))
+			return 1;
+	}
+	return 0;
+}
+
+/* Whether both DSPs have their coefficient controls, looked for on a mixer opened now. */
+static int are_dsps_loaded(unsigned card)
+{
+	struct mixer *mixer = mixer_open(card);
+	int loaded;
+	if (!mixer)
+		return 0;
+	loaded = has_dsp_coefficients(mixer, ACP5X_AMPS[0]) && has_dsp_coefficients(mixer, ACP5X_AMPS[1]);
+	mixer_close(mixer);
+	return loaded;
+}
+
+/* Waits up to 5 s for the DSPs' firmware; without it the amplifiers play from ASP. */
+static void check_acp5x_dsps(struct mixer *mixer, unsigned card)
+{
+	if (!is_card(mixer, "acp5x") || !has_ctl(mixer, "Left DSP1 Preload Switch"))
+		return;
+	for (int i = 0; i < 50; i++) {
+		if (are_dsps_loaded(card)) {
+			printf("speaker DSP firmware loaded\n");
+			return;
+		}
+		usleep(100 * 1000);
+	}
+	printf("speaker DSP did not start, PCM Source back to ASP (mono)\n");
+	for (size_t i = 0; i < sizeof ACP5X_AMPS / sizeof *ACP5X_AMPS; i++) {
+		char name[32];
+		struct mixer_ctl *ctl;
+		snprintf(name, sizeof name, "%s PCM Source", ACP5X_AMPS[i]);
+		ctl = mixer_get_ctl_by_name(mixer, name);
+		if (ctl)
+			set_item(ctl, name, "ASP");
+	}
 }
 
 /*
@@ -881,6 +944,7 @@ int main(int argc, char **argv)
 	set_soundwire(mixer);
 	set_amplifier_channels(mixer);
 	set_acp5x(mixer);
+	check_acp5x_dsps(mixer, card);
 	set_sst(mixer);
 	if (!touched)
 		set_by_suffix(mixer);

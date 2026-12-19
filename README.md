@@ -838,8 +838,10 @@ the headphone pin stays an output and the speakers are muted), and on a codec wi
 followed. The front and rear microphone jacks work as before.
 
 The Steam Deck LCD (acp5x card: NAU8821 headset codec, two CS35L41 speaker amplifiers, #434) gets its UCM profile's
-settings from `pc-mixer`: each amplifier's DSP plays one channel, and the DSP firmware is preloaded. On the NAU8821
-`DMIC Enable` moves the ADC's input to the internal microphone, so `pc-mixer 0 jacks` follows `Headset Mic Jack` as the profile's
+settings from `pc-mixer`: each amplifier's DSP plays one channel, and the DSP firmware is preloaded. If the firmware
+does not load (no `Left DSP1 ...`/`Right DSP1 ...` coefficient controls within 5 s), both amplifiers go back to
+`PCM Source` = `ASP`, mono but not silent, and the log says `speaker DSP did not start`. On the NAU8821 `DMIC Enable`
+moves the ADC's input to the internal microphone, so `pc-mixer 0 jacks` follows `Headset Mic Jack` as the profile's
 Mic and Headset devices do: with a headset in, `Int Mic Switch` and `DMIC Enable Switch` go off and
 `Headset Mic Switch` on; with it out, the other way round. Plain headphones keep the internal microphone.
 
