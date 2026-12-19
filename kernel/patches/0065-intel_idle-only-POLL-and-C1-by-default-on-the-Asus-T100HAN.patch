@@ -1,0 +1,89 @@
+From: LineageOS for PCs (issue #422)
+Subject: [PATCH] intel_idle: only POLL and C1 by default on the Asus T100HAN
+
+The Asus Transformer Book T100HAN (Atom x5-Z8500, Cherry Trail, so
+INTEL_ATOM_AIRMONT and cht_cstates) freezes hard at random: no oops, no
+log, the whole tablet stops and only a forced power off brings it back.
+With intel_idle.max_cstate=1 on the command line it stays up; it froze
+again on the one boot without it. The machine only has s2idle.
+
+On that model, mark every idle state deeper than C1 as off by default,
+as intel_idle.states_off= does: state0 (POLL) and state1 (C1) stay on,
+C6N, C6S, C7 and C7S stay registered with CPUIDLE_FLAG_OFF, so the idle
+governor and s2idle skip them and anyone can turn one back on by writing
+0 to /sys/devices/system/cpu/cpuN/cpuidle/stateM/disable. The machine is
+matched by exact DMI vendor and product name, so the T100HA and T100HAM
+are left alone, and only on an Airmont CPU. An intel_idle.max_cstate= or
+intel_idle.states_off= given on the command line keeps its meaning and
+turns this off.
+
+---
+ drivers/idle/intel_idle.c | 40 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+diff --git a/drivers/idle/intel_idle.c b/drivers/idle/intel_idle.c
+--- a/drivers/idle/intel_idle.c
++++ b/drivers/idle/intel_idle.c
+@@ -44,6 +44,7 @@
+ #include <linux/acpi.h>
+ #include <linux/kernel.h>
+ #include <linux/cpuidle.h>
++#include <linux/dmi.h>
+ #include <linux/tick.h>
+ #include <linux/time64.h>
+ #include <trace/events/power.h>
+@@ -2698,6 +2699,44 @@ error:
+ 	pr_info("Failed to adjust C-states with data from 'intel_idle.table'\n");
+ }
+ 
++/*
++ * Machines that hang hard in the deep C-states of their CPU: POLL and C1 only
++ * by default. The deeper states stay registered, off, and can be turned on in
++ * /sys/devices/system/cpu/cpuN/cpuidle/stateM/disable.
++ */
++static const struct dmi_system_id intel_idle_c1_only_dmi[] __initconst = {
++	{
++		/* Atom x5-Z8500: freezes at random unless intel_idle.max_cstate=1 */
++		.ident = "Asus Transformer Book T100HAN",
++		.matches = {
++			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "ASUSTeK COMPUTER INC."),
++			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "T100HAN"),
++		},
++	},
++	{ }
++};
++
++static void __init intel_idle_dmi_states_off(void)
++{
++	const struct dmi_system_id *id;
++
++	if (boot_cpu_data.x86_vfm != INTEL_ATOM_AIRMONT)
++		return;
++
++	/* intel_idle.max_cstate= or intel_idle.states_off= on the command line wins. */
++	if (max_cstate != CPUIDLE_STATE_MAX - 1 || disabled_states_mask)
++		return;
++
++	id = dmi_first_match(intel_idle_c1_only_dmi);
++	if (!id)
++		return;
++
++	/* state0 is POLL and state1 is C1: every deeper state is off. */
++	disabled_states_mask = ~0U << 2;
++	pr_notice("%s: C-states deeper than C1 are off, write 0 to /sys/devices/system/cpu/cpu*/cpuidle/state<n>/disable to turn one on\n",
++		  id->ident);
++}
++
+ #define INTEL_IDLE_INIT_QOS	20
+ static struct pm_qos_request qos_req __initdata;
+ 
+@@ -2763,6 +2802,7 @@ static int __init intel_idle_init(void)
+ 	if (!intel_idle_cpuidle_devices)
+ 		return -ENOMEM;
+ 
++	intel_idle_dmi_states_off();
+ 	intel_idle_cpuidle_driver_init(&intel_idle_driver);
+ 	cmdline_table_adjust(&intel_idle_driver);
+ 
+-- 
+2.50.0
