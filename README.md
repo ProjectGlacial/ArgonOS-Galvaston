@@ -2675,8 +2675,10 @@ them. The installer takes the add-on made for the live ISO's build only: from th
 it (below), else downloaded from the online list (needs the internet in the live session; without it the screen says
 so and the install can go on without them). PcInstaller README, "Include Google apps".
 
-**Google apps in the live session.** Put the add-on zip, as downloaded (`google-apps-<version>-<stamp>.zip`, do not
-unpack it), in a folder `lineage-pc-addons` at the root of the stick:
+**Google apps in the live session.** Put the add-on zip of the same release as the ISO, as downloaded
+(`google-apps-<version>-<stamp>.zip` from `https://download.capivapp.com.br/addon/`, the `url` of the `google-apps`
+entry in lineage-pc-updates' `updates.json`; do not unpack it), in a folder `lineage-pc-addons` at the root of the
+stick:
 
 - **Ventoy:** the exFAT partition that holds the ISO file, next to the ISO.
 - **Rufus in ISO mode** (or any stick where the ISO's files were copied to a FAT32 or exFAT partition): the root of
