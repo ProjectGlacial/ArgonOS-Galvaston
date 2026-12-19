@@ -12,9 +12,8 @@ namespace {
 constexpr uint8_t kAvcNalSlice = 1;
 constexpr uint8_t kAvcNalIdrSlice = 5;
 
-constexpr uint8_t kHevcNalIdrWRadl = 19;
-constexpr uint8_t kHevcNalIdrNLp = 20;
-constexpr uint8_t kHevcNalSps = 33;
+constexpr uint8_t kHevcNalBlaWLp = 16;
+constexpr uint8_t kHevcNalCra = 21;
 
 constexpr uint8_t kAv1ObuSequenceHeader = 1;
 
@@ -34,6 +33,11 @@ bool isFirstSliceOfAvcPicture(const uint8_t *nal, size_t left) {
 /* VCL NAL unit types of pictures: TRAIL, TSA, STSA, RADL, RASL (0 to 9) and IRAP (16 to 21). */
 bool isHevcPictureType(uint8_t type) {
     return type <= 9 || (type >= 16 && type <= 21);
+}
+
+/* IRAP pictures, where the decoder starts: BLA (16 to 18), IDR (19, 20) and CRA (21). */
+bool isHevcKeyType(uint8_t type) {
+    return type >= kHevcNalBlaWLp && type <= kHevcNalCra;
 }
 
 /* Only the base layer is decoded. */
@@ -97,17 +101,16 @@ InputSummary scanAvc(const uint8_t *data, size_t size, bool isWaitingKey) {
     return summary;
 }
 
-// The decoder starts again at an IDR picture or at a sequence parameter set (it takes a repeated one
-// as a restart). A stream that begins with a CRA picture counts one picture more than comes out;
-// the component retires it with the others the decoder drops.
+// The decoder starts again at an IRAP picture (IDR, CRA or BLA); a repeated sequence parameter set
+// is not a restart. After a start at a CRA picture it drops the RASL pictures that follow, as they
+// refer to pictures from before it: they are counted here, and the component retires them with the
+// others the decoder drops.
 InputSummary scanHevc(const uint8_t *data, size_t size, bool isWaitingKey) {
     InputSummary summary;
     summary.isWaitingKey = isWaitingKey;
     for (size_t at = findPayload(data, size, 0); at + 1 < size; at = findPayload(data, size, at)) {
         const uint8_t type = (data[at] >> 1) & 0x3f;
-        if (type == kHevcNalSps || type == kHevcNalIdrWRadl || type == kHevcNalIdrNLp) {
-            summary.isWaitingKey = false;
-        }
+        if (isHevcKeyType(type)) summary.isWaitingKey = false;
         if (summary.isWaitingKey || !isHevcPictureType(type)) continue;
         if (isFirstSliceOfHevcPicture(data + at, size - at)) summary.pictures++;
     }
