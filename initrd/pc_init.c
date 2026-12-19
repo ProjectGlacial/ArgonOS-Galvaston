@@ -19,6 +19,7 @@
  *                   folder down of every partition, as Ventoy keeps them
  *   pc.id=ID        only accept a folder holding install-ID.id (written by the installer; the live ISO
  *                   uses pc.id=live), so an installed system and the live USB stick never get mixed up
+ *   pc.addons=0     with pc.live=1: leave out the add-on zips in lineage-pc-addons/ on the stick
  *
  * With pc.live=1 the folder's kernel must also be the running one (the bzImage's version text against
  * uname), so an older live ISO kept on an internal disk is skipped and the stick that was booted is found.
@@ -104,6 +105,7 @@ struct options {
 	int previous;
 	int apex_reset;
 	int persist;
+	int no_stick_addons;
 	char id[64];
 	char iso[256];
 };
@@ -113,6 +115,7 @@ static void set_live(struct options *o, const char *v) { o->live = !strcmp(v, "1
 static void set_previous(struct options *o, const char *v) { o->previous = !strcmp(v, "1"); }
 static void set_apex_reset(struct options *o, const char *v) { o->apex_reset = !strcmp(v, "1"); }
 static void set_persist(struct options *o, const char *v) { o->persist = !strcmp(v, "1"); }
+static void set_stick_addons(struct options *o, const char *v) { o->no_stick_addons = !strcmp(v, "0"); }
 static void set_id(struct options *o, const char *v) { snprintf(o->id, sizeof o->id, "%s", v); }
 static void set_iso(struct options *o, const char *v) { snprintf(o->iso, sizeof o->iso, "%s", v); }
 
@@ -125,6 +128,7 @@ static const struct {
 	{ "pc.previous=", set_previous },
 	{ "pc.apex_reset=", set_apex_reset },
 	{ "pc.persist=", set_persist },
+	{ "pc.addons=", set_stick_addons },
 	{ "pc.id=", set_id },
 	{ "iso-scan/filename=", set_iso },
 };
@@ -142,6 +146,13 @@ static void parse_cmdline(const char *cmdline, struct options *o)
 
 /* ---- plan ------------------------------------------------------------------------------ */
 
+/* An add-on zip from the live stick (lineage-pc-addons/): its addon.img's bytes inside the zip, and the
+ * ro.system.build.date.utc its addon.json names (empty when none). */
+struct slice {
+	unsigned long long offset, size;
+	char build[24];
+};
+
 struct plan {
 	char root[PATH_MAX];   /* where the install folder was found: a partition or an ISO in one */
 	char system[PATH_MAX]; /* relative to root */
@@ -151,7 +162,8 @@ struct plan {
 	char metadata[PATH_MAX];
 	const char *metadata_kind;
 	const char *logs; /* the live boot logs' folder on the stick; empty when /metadata keeps them */
-	char addons[MAX_ADDONS][PATH_MAX]; /* relative to root, in name order */
+	char addons[MAX_ADDONS][PATH_MAX]; /* relative to root, in name order; absolute for the live stick's add-ons */
+	struct slice slices[MAX_ADDONS];   /* where each add-on's image is in its file: all 0 for a whole image */
 	int addon_count;
 	int patch_count; /* the first patch_count layers are patches, all or none */
 };
@@ -237,8 +249,10 @@ static void add_layer_images(const char *root, const struct options *o, const ch
 	}
 	closedir(d);
 	qsort(names, count, sizeof *names, by_name);
-	for (int i = 0; i < count; i++)
+	for (int i = 0; i < count; i++) {
 		snprintf(p->addons[p->addon_count + i], PATH_MAX, "%s/%s/%s", o->src, folder, names[i]);
+		p->slices[p->addon_count + i] = (struct slice){ 0 };
+	}
 	p->addon_count += count;
 }
 
@@ -1069,8 +1083,11 @@ static void report_dio(int n, const char *file, unsigned block)
  * 90% for minutes after boot). The kernel only keeps direct I/O when the loop device's block size is at
  * least the alignment the backing file needs, so the block size is that alignment. A file system without
  * direct I/O (ISO 9660), or an alignment above max_block, keeps the 512-byte blocks and the page cache
- * as before (a CD has 2048-byte sectors). max_block 0 asks for that plain setup. */
-static int attach_loop(const char *file, int read_only, unsigned max_block, char *dev, size_t len)
+ * as before (a CD has 2048-byte sectors). max_block 0 asks for that plain setup.
+ *
+ * part, when not NULL, is the piece of the file the device shows (an add-on's image inside its zip). */
+static int attach_loop(const char *file, int read_only, unsigned max_block, const struct slice *part, char *dev,
+		       size_t len)
 {
 	int ctl = open("/dev/loop-control", O_RDWR | O_CLOEXEC);
 	int n = ctl >= 0 ? ioctl(ctl, LOOP_CTL_GET_FREE) : -1;
@@ -1085,7 +1102,9 @@ static int attach_loop(const char *file, int read_only, unsigned max_block, char
 	int loop = open_when_present(dev, (read_only ? O_RDONLY : O_RDWR) | O_CLOEXEC);
 	struct loop_config cfg = { .fd = (unsigned)backing,
 				   .block_size = dio ? align : LOOP_BLOCK_SIZE,
-				   .info = { .lo_flags = LO_FLAGS_AUTOCLEAR | (read_only ? LO_FLAGS_READ_ONLY : 0) |
+				   .info = { .lo_offset = part ? part->offset : 0,
+					     .lo_sizelimit = part ? part->size : 0,
+					     .lo_flags = LO_FLAGS_AUTOCLEAR | (read_only ? LO_FLAGS_READ_ONLY : 0) |
 							 (dio ? LO_FLAGS_DIRECT_IO : 0) } };
 	int ok = backing >= 0 && loop >= 0 && !ioctl(loop, LOOP_CONFIGURE, &cfg);
 	if (!ok)
@@ -1103,14 +1122,14 @@ static int attach_loop(const char *file, int read_only, unsigned max_block, char
  * first; when that fails (a file system with blocks smaller than the disk's sectors cannot mount on its
  * block size), again with 512-byte blocks and the page cache. errno is the last mount's. */
 static int mount_loop(const char *file, const char *target, const char *const *fs, size_t count,
-		      unsigned long flags, unsigned max_block)
+		      unsigned long flags, unsigned max_block, const struct slice *part)
 {
 	static const unsigned NO_DIO = 0;
 	const unsigned tries[] = { max_block, NO_DIO };
 	int mounted = 0;
 	for (size_t t = 0; t < sizeof tries / sizeof *tries && !mounted; t++) {
 		char dev[64];
-		int loop = attach_loop(file, (flags & MS_RDONLY) != 0, tries[t], dev, sizeof dev);
+		int loop = attach_loop(file, (flags & MS_RDONLY) != 0, tries[t], part, dev, sizeof dev);
 		for (size_t i = 0; loop >= 0 && i < count && !mounted; i++)
 			mounted = !mount(dev, target, fs[i], flags, NULL);
 		int err = errno;
@@ -1130,7 +1149,7 @@ static int find_in_isos(const struct options *o, struct plan *p)
 	for (size_t i = 0; i < l.count; i++) {
 		char file[PATH_MAX * 2];
 		snprintf(file, sizeof file, "%s/%s", SRC_MOUNT, l.path[i]);
-		if (mount_loop(file, ISO_MOUNT, ISO_FS, 1, MS_RDONLY, ISO_MAX_BLOCK))
+		if (mount_loop(file, ISO_MOUNT, ISO_FS, 1, MS_RDONLY, ISO_MAX_BLOCK, NULL))
 			continue;
 		if (!make_plan(ISO_MOUNT, o, p)) {
 			snprintf(p->root, sizeof p->root, "%s", ISO_MOUNT);
@@ -1145,7 +1164,18 @@ static int find_in_isos(const struct options *o, struct plan *p)
 static int mount_image(const char *file, const char *target, unsigned long flags)
 {
 	static const char *const IMAGE_FS[] = { "ext4", "erofs", "f2fs" };
-	if (!mount_loop(file, target, IMAGE_FS, sizeof IMAGE_FS / sizeof *IMAGE_FS, flags, IMAGE_MAX_BLOCK))
+	if (!mount_loop(file, target, IMAGE_FS, sizeof IMAGE_FS / sizeof *IMAGE_FS, flags, IMAGE_MAX_BLOCK, NULL))
+		return 0;
+	say("cannot mount %s: %s", file, strerror(errno));
+	return -1;
+}
+
+/* An add-on's ext4 image inside its zip on the live stick: read-only, through the page cache (its offset in the zip
+ * is not aligned for direct I/O, and the stick is read once per boot). */
+static int mount_slice(const char *file, const struct slice *part, const char *target)
+{
+	static const char *const ADDON_FS[] = { "ext4" };
+	if (!mount_loop(file, target, ADDON_FS, 1, MS_RDONLY, 0, part))
 		return 0;
 	say("cannot mount %s: %s", file, strerror(errno));
 	return -1;
@@ -1203,12 +1233,9 @@ static void read_file(const char *path, char *out, size_t len)
 /* A patch replaces files of one build (patches/NAME.json, "build": its ro.system.build.date.utc). Over another
  * build its files mix with the new ones: a services.jar from 20261208-0310 over 20261208-1904 made
  * system_server abort at every start, a boot loop (#232). Such a patch stays on disk and is left out. */
-static void read_patch_build(const char *root, const char *image, char *out, size_t len)
+/* The "build" of a patch's or an add-on's json; empty when it names none. */
+static void find_json_build(const char *json, char *out, size_t len)
 {
-	static char json[16384];
-	char path[PATH_MAX * 2];
-	snprintf(path, sizeof path, "%s/%.*s.json", root, (int)(strlen(image) - 4), image);
-	read_file(path, json, sizeof json);
 	const char *value = strstr(json, PATCH_BUILD_KEY);
 	out[0] = 0;
 	if (!value)
@@ -1218,6 +1245,15 @@ static void read_patch_build(const char *root, const char *image, char *out, siz
 		return;
 	size_t n = strcspn(value, "\"");
 	snprintf(out, len, "%.*s", (int)(n < len ? n : len - 1), value);
+}
+
+static void read_patch_build(const char *root, const char *image, char *out, size_t len)
+{
+	static char json[16384];
+	char path[PATH_MAX * 2];
+	snprintf(path, sizeof path, "%s/%.*s.json", root, (int)(strlen(image) - 4), image);
+	read_file(path, json, sizeof json);
+	find_json_build(json, out, len);
 }
 
 static void read_mounted_system_build(char *out, size_t len)
@@ -1233,6 +1269,14 @@ static void read_mounted_system_build(char *out, size_t len)
 	snprintf(out, len, "%.*s", (int)(n < len ? n : len - 1), value);
 }
 
+static void remove_layer(struct plan *p, int i)
+{
+	size_t after = (size_t)(p->addon_count - i - 1);
+	memmove(p->addons[i], p->addons[i + 1], sizeof p->addons[0] * after);
+	memmove(&p->slices[i], &p->slices[i + 1], sizeof p->slices[0] * after);
+	p->addon_count--;
+}
+
 static void drop_foreign_patches(struct plan *p)
 {
 	char system_build[32], patch_build[32];
@@ -1244,10 +1288,43 @@ static void drop_foreign_patches(struct plan *p)
 			continue;
 		}
 		say("%s left out: made for build %s, this system is %s", p->addons[i], patch_build, system_build);
-		memmove(p->addons[i], p->addons[i + 1], sizeof p->addons[0] * (size_t)(p->addon_count - i - 1));
+		remove_layer(p, i);
 		p->patch_count--;
-		p->addon_count--;
 	}
+}
+
+/* An add-on zip from the live stick made for another build is left out the same way: the google-apps add-on brings
+ * the Google apps and their permission files checked against one build, and over another one a priv-app missing from
+ * the allowlist stops the system from starting (the GApps 20261209-1019 boot loop). One that names no build goes in. */
+static void drop_foreign_stick_addons(struct plan *p)
+{
+	char system_build[32];
+	read_mounted_system_build(system_build, sizeof system_build);
+	for (int i = p->patch_count; i < p->addon_count;) {
+		const char *build = p->slices[i].build;
+		if (!p->slices[i].size || !build[0] || !strcmp(build, system_build)) {
+			i++;
+			continue;
+		}
+		say("%s left out: made for build %s, this system is %s", p->addons[i], build, system_build);
+		remove_layer(p, i);
+	}
+}
+
+/* A layer's file: relative to the plan's root, or an absolute path (the live stick's add-on zips). */
+static void build_layer_path(const struct plan *p, int i, char *out, size_t len)
+{
+	const char *file = p->addons[i];
+	snprintf(out, len, "%s%s%s", file[0] == '/' ? "" : p->root, file[0] == '/' ? "" : "/", file);
+}
+
+static int mount_layer(const struct plan *p, int i, const char *target)
+{
+	char file[PATH_MAX * 2];
+	if (!p->slices[i].size)
+		return mount_kind("img", p->root, p->addons[i], target, MS_RDONLY);
+	build_layer_path(p, i, file, sizeof file);
+	return mount_slice(file, &p->slices[i], target);
 }
 
 /* The Android root: the system itself, or with add-ons an overlay of them over it. An add-on that
@@ -1270,13 +1347,14 @@ static int mount_root(struct plan *p)
 	if (mount_kind(p->system_kind, p->root, p->system, SYSTEM_MOUNT, MS_RDONLY))
 		return -1;
 	drop_foreign_patches(p);
+	drop_foreign_stick_addons(p);
 	/* The patches go in all together or not at all; an add-on that does not mount is left out alone. */
 	int mounted = 0;
 	for (int i = 0; i < p->addon_count; i++) {
 		char target[64];
 		snprintf(target, sizeof target, "%s/%d", ADDON_MOUNT, mounted);
 		mkdir(target, 0755);
-		if (mount_kind("img", p->root, p->addons[i], target, MS_RDONLY)) {
+		if (mount_layer(p, i, target)) {
 			say("%s left out: it does not mount", p->addons[i]);
 			if (i < p->patch_count) {
 				say("no patch applied");
@@ -1286,8 +1364,10 @@ static int mount_root(struct plan *p)
 			}
 			continue;
 		}
-		if (i != mounted)
+		if (i != mounted) {
 			memcpy(p->addons[mounted], p->addons[i], sizeof p->addons[i]);
+			p->slices[mounted] = p->slices[i];
+		}
 		mounted++;
 	}
 	p->addon_count = mounted;
@@ -1324,7 +1404,7 @@ static void describe_layers(const struct plan *p, char *out, size_t len)
 	for (int i = 0; i < p->addon_count; i++) {
 		char path[PATH_MAX * 2], item[PATH_MAX * 3];
 		struct stat st = { 0 };
-		snprintf(path, sizeof path, "%s/%s", p->root, p->addons[i]);
+		build_layer_path(p, i, path, sizeof path);
 		stat(path, &st);
 		snprintf(item, sizeof item, "%s:%lld:%lld;", p->addons[i], (long long)st.st_size, (long long)st.st_mtime);
 		for (const char *c = item; *c; c++)
@@ -2321,6 +2401,174 @@ static void keep_live_logs(const struct plan *p)
 	say("boot logs in %s on the stick", LIVE_LOGS);
 }
 
+/* ---- add-ons from the stick, for the live ISO ---------------------------------------------------- */
+
+/* Add-on zips as they are downloaded (google-apps-<version>-<stamp>.zip: addon.img and addon.json stored without
+ * compression, addons/make_addon.py) in this folder at the root of the partition holding the live ISO (Ventoy's
+ * exFAT, a stick made in Rufus' ISO mode), or of a FAT32 or exFAT stick plugged in next to a stick that is the ISO
+ * itself (written with dd or Etcher, read-only). Each addon.img is laid over the live system from its bytes inside
+ * the zip, read-only: nothing is written to the stick. The user data is in RAM, so every live boot is a first start
+ * and Android takes in the add-on's apps; with pc.persist=1 the layers' fingerprint (describe_layers) makes adding or
+ * removing a zip an upgrade, as on an install. An add-on made for another build is left out (mount_root). The
+ * installer copies the same zip into a new install (PcInstaller, pc-installd stick_google_apps). */
+#define STICK_ADDONS "lineage-pc-addons"
+#define ADDON_STICK_MOUNT "/mnt/addon-stick"
+#define ZIP_DIR_MAX (64 * 1024)
+#define ZIP_TAIL_MAX (ZIP_DIR_MAX + 22)
+#define ZIP_MAX_ENTRIES 16
+#define ADDON_JSON_MAX 4096
+
+struct zip_member {
+	unsigned long long offset, size;
+};
+
+static unsigned zip_u16(const unsigned char *b) { return (unsigned)(b[0] | b[1] << 8); }
+
+static unsigned long long zip_u32(const unsigned char *b)
+{
+	return (unsigned long long)b[0] | (unsigned long long)b[1] << 8 | (unsigned long long)b[2] << 16 |
+	       (unsigned long long)b[3] << 24;
+}
+
+/* The central directory, from the end-of-directory record at the file's tail (no zip64: an add-on is under 4 GB). */
+static int find_zip_directory(int fd, unsigned long long file_size, unsigned long long *at, size_t *len,
+			      unsigned *count)
+{
+	static unsigned char tail[ZIP_TAIL_MAX];
+	size_t n = file_size < sizeof tail ? (size_t)file_size : sizeof tail;
+	if (n < 22 || pread(fd, tail, n, (off_t)(file_size - n)) != (ssize_t)n)
+		return -1;
+	for (size_t i = n - 22 + 1; i-- > 0;) {
+		if (memcmp(tail + i, "PK\5\6", 4))
+			continue;
+		*count = zip_u16(tail + i + 10);
+		*len = (size_t)zip_u32(tail + i + 12);
+		*at = zip_u32(tail + i + 16);
+		return *len > ZIP_DIR_MAX || *at + *len > file_size ? -1 : 0;
+	}
+	return -1;
+}
+
+/* Where the stored bytes of the member called name are; only an uncompressed, unencrypted member. */
+static int find_zip_member(int fd, const char *name, struct zip_member *out)
+{
+	static unsigned char dir[ZIP_DIR_MAX];
+	unsigned char local[30];
+	struct stat st;
+	unsigned long long at = 0, file_size;
+	size_t len = 0, pos = 0, want = strlen(name);
+	unsigned count = 0;
+	if (fstat(fd, &st))
+		return -1;
+	file_size = (unsigned long long)st.st_size;
+	if (find_zip_directory(fd, file_size, &at, &len, &count) || count > ZIP_MAX_ENTRIES ||
+	    pread(fd, dir, len, (off_t)at) != (ssize_t)len)
+		return -1;
+	for (unsigned i = 0; i < count && pos + 46 <= len && !memcmp(dir + pos, "PK\1\2", 4); i++) {
+		const unsigned char *e = dir + pos;
+		size_t name_len = zip_u16(e + 28);
+		int is_it = pos + 46 + name_len <= len && name_len == want && !memcmp(e + 46, name, want);
+		pos += 46 + name_len + zip_u16(e + 30) + zip_u16(e + 32);
+		if (!is_it)
+			continue;
+		unsigned long long header = zip_u32(e + 42);
+		if ((zip_u16(e + 8) & 1) || zip_u16(e + 10) != 0 || zip_u32(e + 20) != zip_u32(e + 24) ||
+		    pread(fd, local, sizeof local, (off_t)header) != (ssize_t)sizeof local || memcmp(local, "PK\3\4", 4))
+			return -1;
+		out->offset = header + sizeof local + zip_u16(local + 26) + zip_u16(local + 28);
+		out->size = zip_u32(e + 24);
+		return out->size && out->offset + out->size <= file_size ? 0 : -1;
+	}
+	return -1;
+}
+
+static void read_addon_build(int fd, const struct zip_member *json, char *out, size_t len)
+{
+	static char text[ADDON_JSON_MAX + 1];
+	ssize_t got = json->size <= ADDON_JSON_MAX ? pread(fd, text, (size_t)json->size, (off_t)json->offset) : -1;
+	text[got > 0 ? got : 0] = 0;
+	find_json_build(text, out, len);
+}
+
+static void add_stick_addon(const char *path, struct plan *p)
+{
+	struct zip_member image, json;
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	int is_addon = fd >= 0 && !find_zip_member(fd, "addon.img", &image) && !find_zip_member(fd, "addon.json", &json);
+	if (is_addon) {
+		int i = p->addon_count++;
+		snprintf(p->addons[i], PATH_MAX, "%s", path);
+		p->slices[i] = (struct slice){ .offset = image.offset, .size = image.size };
+		read_addon_build(fd, &json, p->slices[i].build, sizeof p->slices[i].build);
+		say("add-on %s from the stick (build %s)", path, p->slices[i].build[0] ? p->slices[i].build : "any");
+	}
+	if (!is_addon)
+		say("%s left out: not an add-on zip", path);
+	if (fd >= 0)
+		close(fd);
+}
+
+/* The zips of root/lineage-pc-addons, in name order; 0 when the folder is not there. */
+static int add_stick_folder(const char *root, struct plan *p)
+{
+	char dir[PATH_MAX / 2], names[MAX_ADDONS][NAME_MAX + 1];
+	int count = 0;
+	snprintf(dir, sizeof dir, "%s/" STICK_ADDONS, root);
+	DIR *d = opendir(dir);
+	if (!d)
+		return 0;
+	for (struct dirent *e; (e = readdir(d)) && count < MAX_ADDONS;) {
+		size_t len = strlen(e->d_name);
+		if (len > 4 && !strcasecmp(e->d_name + len - 4, ".zip"))
+			snprintf(names[count++], NAME_MAX + 1, "%s", e->d_name);
+	}
+	closedir(d);
+	qsort(names, (size_t)count, sizeof *names, by_name);
+	for (int i = 0; i < count && p->addon_count < MAX_ADDONS; i++) {
+		char path[PATH_MAX];
+		snprintf(path, sizeof path, "%s/%s", dir, names[i]);
+		add_stick_addon(path, p);
+	}
+	return 1;
+}
+
+/* A stick that is the ISO itself holds no such folder: the first FAT32 or exFAT stick next to it that has one.
+ * Mounted like the boot logs' second stick (mount_log_stick), so both can share it. */
+static void add_second_stick_addons(struct plan *p)
+{
+	static const char *const FAT[] = { "vfat", "exfat" };
+	char source_disk[64] = "", dev[PATH_MAX];
+	int found = 0;
+	find_source_disk(source_disk, sizeof source_disk);
+	mkdir(ADDON_STICK_MOUNT, 0755);
+	DIR *dir = opendir("/sys/class/block");
+	for (struct dirent *e; dir && !found && (e = readdir(dir));) {
+		if (e->d_name[0] == '.' || !is_log_stick_candidate(e->d_name, source_disk))
+			continue;
+		snprintf(dev, sizeof dev, "/dev/%s", e->d_name);
+		for (size_t i = 0; i < sizeof FAT / sizeof *FAT && !found; i++) {
+			if (mount(dev, ADDON_STICK_MOUNT, FAT[i], MS_NOATIME, NULL))
+				continue;
+			found = add_stick_folder(ADDON_STICK_MOUNT, p);
+			if (!found)
+				umount(ADDON_STICK_MOUNT);
+		}
+		if (found)
+			say("add-ons from the second stick %s", dev);
+	}
+	if (dir)
+		closedir(dir);
+}
+
+/* The live ISO's layers: lineage-pc-addons/ next to it, else on a second stick. */
+static void find_stick_addons(struct plan *p)
+{
+	p->addon_count = 0;
+	p->patch_count = 0;
+	if (!add_stick_folder(SRC_MOUNT, p))
+		add_second_stick_addons(p);
+}
+
 /* ---- the kernel's log of this boot, from the start ------------------------------------------- */
 
 /* Android writes its logs to /metadata/pc-logs from post-fs-data on (pc-bootlog.sh); a boot that hangs
@@ -2467,6 +2715,8 @@ static int stage1(void)
 	int updated = apply_staged_update(p.root, &o);
 	if (updated && make_plan(p.root, &o, &p))
 		halt_with("the updated system is missing");
+	if (o.live && !o.no_stick_addons)
+		find_stick_addons(&p);
 
 	use_bfq_on_hard_disks();
 	if (mount_root(&p))
