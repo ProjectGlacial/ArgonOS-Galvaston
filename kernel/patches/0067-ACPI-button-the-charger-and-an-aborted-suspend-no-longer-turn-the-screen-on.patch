@@ -1,0 +1,161 @@
+From: LineageOS for PCs (Telegram report, HP ZBook Studio G5)
+Subject: [PATCH] ACPI: button: the charger and an aborted suspend no longer turn the screen on
+
+An HP ZBook Studio G5 in S3 turned its screen on right after going to
+sleep, for two reasons.
+
+On the charger, Settings' hourly wake alarm woke it, and the firmware
+notifies the charger ("AC", a power_supply) on resume:
+
+  ACPI: button: woken by PNP0B00:00 (alarm clock), PNP0C0C:00, PNP0C0C:00 of PNP0C0C:00 (may wake the PC), AC
+
+The charger's wakeup event counted as something else than the clock, so
+the power button sent KEY_WAKEUP and the screen turned on. The wakeup
+sources of a power_supply (charger, battery) and of the ACPI AC adapter
+and battery (ACPI0003, PNP0C0A) no longer count. Android itself decides
+whether plugging or unplugging the charger turns the screen on. The log
+marks them "(power supply, ignored)".
+
+Unplugging the charger as the PC went to sleep aborted the suspend:
+
+  PM: Wakeup pending, aborting suspend
+  PM: active wakeup source: NETLINK
+  ACPI: button: woken by no device (unknown wake source)
+
+The PC never slept, yet "no device" counted as an unknown wake and the
+screen turned on. KEY_WAKEUP now goes out only after the button's noirq
+suspend ran, the last step before the PC sleeps, or when the button was
+pressed as the PC went to sleep. A wake by the power button, a key, the
+mouse or the lid still turns the screen on as before.
+---
+diff --git a/drivers/acpi/button.c b/drivers/acpi/button.c
+index 30923a5..d7d82b0 100644
+--- a/drivers/acpi/button.c
++++ b/drivers/acpi/button.c
+@@ -174,12 +174,17 @@ static void acpi_button_remove(struct platform_device *pdev);
+ 
+ #ifdef CONFIG_PM_SLEEP
+ static int acpi_button_suspend(struct device *dev);
++static int acpi_button_suspend_noirq(struct device *dev);
+ static int acpi_button_resume(struct device *dev);
+ #else
+ #define acpi_button_suspend NULL
++#define acpi_button_suspend_noirq NULL
+ #define acpi_button_resume NULL
+ #endif
+-static SIMPLE_DEV_PM_OPS(acpi_button_pm, acpi_button_suspend, acpi_button_resume);
++static const struct dev_pm_ops acpi_button_pm = {
++	SET_SYSTEM_SLEEP_PM_OPS(acpi_button_suspend, acpi_button_resume)
++	SET_NOIRQ_SYSTEM_SLEEP_PM_OPS(acpi_button_suspend_noirq, NULL)
++};
+ 
+ static struct platform_driver acpi_button_driver = {
+ 	.probe = acpi_button_probe,
+@@ -209,6 +214,8 @@ struct acpi_button {
+ 	unsigned long other_wakeups;
+ 	/* When the PC went to sleep: the wakeup sources active since then are what woke it. */
+ 	ktime_t suspended_at;
++	/* The PC slept, or the button was pressed as it went to sleep: KEY_WAKEUP may go out. */
++	bool wake_key_due;
+ 	struct delayed_work wake_work;
+ 	/* A status notification waiting to be reported as a press, and the wake notification. */
+ 	spinlock_t press_lock;
+@@ -510,8 +517,11 @@ static void acpi_button_press_work(struct work_struct *work)
+ 				     "status notification sent with a wake notification, not a press: ignored\n");
+ 		return;
+ 	}
+-	if (button->suspended)
++	if (button->suspended) {
++		/* A press as the PC goes to sleep turns the screen on if the suspend aborts. */
++		button->wake_key_due = true;
+ 		return;
++	}
+ 
+ 	keycode = test_bit(KEY_SLEEP, input->keybit) ? KEY_SLEEP : KEY_POWER;
+ 
+@@ -579,8 +589,11 @@ static void acpi_button_notify(acpi_handle handle, u32 event, void *data)
+ 		acpi_button_note_wake_notify(button);
+ 		return;
+ 	}
+-	if (button->suspended)
++	if (button->suspended) {
++		/* A press as the PC goes to sleep aborts the suspend and turns the screen on. */
++		button->wake_key_due = true;
+ 		return;
++	}
+ 
+ 	acpi_button_queue_press(button);
+ }
+@@ -640,6 +653,20 @@ static bool acpi_button_counts_as_other(struct wakeup_source *ws)
+ 	return device_may_wakeup(ws->dev->parent);
+ }
+ 
++/*
++ * Nor do the charger's and the battery's: the firmware of an HP ZBook Studio G5 notifies the
++ * charger ("AC", a power_supply) on every resume, an alarm included. Android itself decides
++ * whether plugging or unplugging the charger turns the screen on.
++ */
++static bool acpi_button_is_power_supply_wakeup(struct wakeup_source *ws)
++{
++	const struct class *class = ws->dev->parent ? ws->dev->parent->class : NULL;
++
++	if (class && !strcmp(class->name, "power_supply"))
++		return true;
++	return strstarts(ws->name, "ACPI0003") || strstarts(ws->name, "PNP0C0A");
++}
++
+ static void acpi_button_count_wakeups(unsigned long *clock, unsigned long *other)
+ {
+ 	struct rtc_device *rtc = rtc_class_open(CONFIG_RTC_HCTOSYS_DEVICE);
+@@ -655,7 +682,8 @@ static void acpi_button_count_wakeups(unsigned long *clock, unsigned long *other
+ 	 * Android's wake alarm is a timerfd that counts an event as the PC resumes.
+ 	 */
+ 	for (ws = wakeup_sources_walk_start(); ws; ws = wakeup_sources_walk_next(ws)) {
+-		if (!ws->dev || acpi_button_own_wakeup(ws))
++		if (!ws->dev || acpi_button_own_wakeup(ws) ||
++		    acpi_button_is_power_supply_wakeup(ws))
+ 			continue;
+ 		if (!strncmp(ws->name, "alarmtimer", 10) ||
+ 		    (rtc_name && !strcmp(ws->name, rtc_name)))
+@@ -696,6 +724,9 @@ static void acpi_button_log_wakeups(struct acpi_button *button)
+ 					 dev_name(ws->dev->parent),
+ 					 acpi_button_counts_as_other(ws) ? "may wake the PC" :
+ 									   "cannot wake the PC, ignored");
++		else if (!clock && acpi_button_is_power_supply_wakeup(ws))
++			len += scnprintf(names + len, sizeof(names) - len,
++					 " (power supply, ignored)");
+ 	}
+ 	wakeup_sources_read_unlock(idx);
+ 	if (rtc)
+@@ -734,6 +765,19 @@ static int acpi_button_suspend(struct device *dev)
+ 	return 0;
+ }
+ 
++/*
++ * The last step before the PC sleeps. A suspend aborted while the devices suspend ("Wakeup pending,
++ * aborting suspend", unplugging the charger as the PC went to sleep) resumes the button without it:
++ * nothing woke the PC, so no KEY_WAKEUP lights the screen.
++ */
++static int acpi_button_suspend_noirq(struct device *dev)
++{
++	struct acpi_button *button = dev_get_drvdata(dev);
++
++	button->wake_key_due = true;
++	return 0;
++}
++
+ static int acpi_button_resume(struct device *dev)
+ {
+ 	struct acpi_button *button = dev_get_drvdata(dev);
+@@ -745,9 +789,10 @@ static int acpi_button_resume(struct device *dev)
+ 		acpi_lid_initialize_state(button);
+ 	}
+ 
+-	if (button->type == ACPI_BUTTON_TYPE_POWER)
++	if (button->type == ACPI_BUTTON_TYPE_POWER && button->wake_key_due)
+ 		schedule_delayed_work(&button->wake_work,
+ 				      msecs_to_jiffies(ACPI_BUTTON_WAKE_DELAY_MS));
++	button->wake_key_due = false;
+ 	return 0;
+ }
+ #endif
