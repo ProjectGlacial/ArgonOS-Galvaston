@@ -1241,6 +1241,15 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   `wifi/pc-radios.sh` turns Wi-Fi back on when a laptop's Wi-Fi key lifts the radio's hard block (Android does
   not follow rfkill) and restarts the supplicant. `rootdir/pc-drivers.sh` unblocks radios another system left
   blocked and loads the modules drivers ask for by name (`pc-modprobe.sh`).
+  Radio keys: Linux's rfkill-input soft-blocks radios by itself on `KEY_RFKILL` (every radio), `KEY_WLAN` and
+  `KEY_BLUETOOTH`, and Android does not follow: after an HP ZBook Studio G5's wireless key (`KEY_RFKILL` from
+  `wireless-hotkey`, HPQ6001) Wi-Fi and Bluetooth stayed blocked until a restart. `wifi/pc-radio-keys` (init.pc.rc,
+  from post-fs) keeps `/dev/rfkill` open with `RFKILL_IOCTL_NOINPUT`, which stops rfkill-input while it is open (what
+  GNOME and KDE do), watches the input devices that report those keys or `SW_RFKILL_ALL`, and runs
+  `pc-radios.sh key <rfkill|wlan|bluetooth|switch-off|switch-on>`, which flips Android's own switch (the one Quick
+  Settings uses): airplane mode for `KEY_RFKILL` and a radio slider, Wi-Fi for `KEY_WLAN`, Bluetooth for
+  `KEY_BLUETOOTH`. Android has no key code for these keys, so they cannot go through a key layout. A second press
+  within a second is ignored (some HPs send the key from the keyboard and from HPQ6001). `logcat -s pc-radio-keys`.
   `usbmodeswitch/pc-usb-modeswitch` (daemon, `.rc` in the same folder) switches USB Wi-Fi dongles out of their
   "driver CD" mode (#418): a Realtek RTL8821CU first shows up as a mass-storage disk (`0bda:1a2b`, and `0bda:a192`
   for RTL8852BU/CU) that the kernel ignores on purpose, and needs one SCSI eject (usb_modeswitch's `StandardEject`)
@@ -2516,7 +2525,7 @@ Not started, in rough order:
 | `kernel/build_wl.sh` | builds Broadcom's `wl` against the kernel and installs it, signed, with the in-tree modules |
 | `kernel/build_facetimehd.sh` | clones patjak's `facetimehd` at a pinned commit, builds it against the kernel and installs it, signed, with the in-tree modules |
 | `kernel/build_vd55g0.sh` | clones ST's `vd55g0` driver (the Surface Pro 9 IR camera) from our fork at a pinned commit, builds it against the kernel and installs it, signed, with the in-tree modules |
-| `audio/`, `wifi/`, `camera/` | HAL configuration; `wifi/pc-radios.sh` turns Wi-Fi back on when a laptop's Wi-Fi key lifts the radio's hardware block (Android does not follow rfkill) |
+| `audio/`, `wifi/`, `camera/` | HAL configuration; `wifi/pc-radios.sh` turns Wi-Fi back on when a laptop's Wi-Fi key lifts the radio's hardware block (Android does not follow rfkill); `wifi/pc-radio-keys` sends the airplane mode, Wi-Fi and Bluetooth keys to Android's switches instead of rfkill-input |
 | `keyboard/` | the AT keyboard's IDC, and `pc-keymap`, which names a laptop's extra keys from systemd's keyboard hwdb (`60-keyboard.hwdb`, LGPL-2.1-or-later, `NOTICE.md`) |
 | `sepolicy/` | vendor policy, and system_ext policy in `sepolicy/public` and `sepolicy/private` (SELinux is permissive while it is completed) |
 

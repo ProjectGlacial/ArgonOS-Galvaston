@@ -19,6 +19,8 @@ on early-init
 on post-fs
     # Modules no uevent asks for and unblocked radios before the framework starts (pc-drivers.sh).
     exec - root root -- /system/bin/sh /vendor/bin/pc-drivers.sh
+    # The laptop's airplane mode, Wi-Fi and Bluetooth keys go to Android, before anyone can press them (pc-radio-keys).
+    start pc-radio-keys
     # The discrete GPU of a hybrid laptop off or suspended when it drives nothing, before the composer opens the cards
     # (pc-gpu-power.sh; a MacBook with gmux waits for its GPUs for up to 20 s).
     exec - root root -- /system/bin/sh /vendor/bin/pc-gpu-power.sh
@@ -154,6 +156,14 @@ service pc-radios /vendor/bin/pc-radios.sh
 
 on property:sys.boot_completed=1
     start pc-radios
+
+# Linux's rfkill-input blocked radios on the laptop's wireless key behind Android's back (an HP ZBook's Wi-Fi and
+# Bluetooth stayed off until a restart): this holds it off and sends the airplane mode, Wi-Fi and Bluetooth keys to
+# Android's own switches through pc-radios.sh (wifi/pc-radio-keys.c).
+service pc-radio-keys /vendor/bin/pc-radio-keys
+    user root
+    group root input
+    disabled
 
 # The OLED panel of the Samsung Galaxy Book 12 takes its brightness through DisplayPort AUX writes; other PCs
 # leave the script at once (lights/pc-oled.sh).

@@ -325,6 +325,7 @@ PRODUCT_PACKAGES += \
     wpa_supplicant \
     hostapd \
     pc-radios.sh \
+    pc-radio-keys \
     pc-usb-modeswitch \
     pc-oled.sh \
     android.hardware.bluetooth-service.default

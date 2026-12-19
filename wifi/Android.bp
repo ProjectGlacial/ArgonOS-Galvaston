@@ -1,6 +1,18 @@
-// Wi-Fi: turns Wi-Fi back on when the laptop's Wi-Fi key turns the radio on (init.pc.rc).
+// Wi-Fi: turns Wi-Fi back on when the laptop's Wi-Fi key turns the radio on, and runs the radio keys'
+// actions (init.pc.rc).
 sh_binary {
     name: "pc-radios.sh",
     src: "pc-radios.sh",
     vendor: true,
+}
+
+// The laptop's airplane mode, Wi-Fi and Bluetooth keys, through Android's switches instead of rfkill-input
+// (init.pc.rc).
+cc_binary {
+    name: "pc-radio-keys",
+    vendor: true,
+    srcs: ["pc-radio-keys.c"],
+    shared_libs: ["liblog"],
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+    required: ["pc-radios.sh"],
 }

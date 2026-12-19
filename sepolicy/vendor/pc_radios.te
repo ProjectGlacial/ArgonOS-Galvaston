@@ -10,3 +10,10 @@ allow pc_radios vendor_toolbox_exec:file rx_file_perms;
 
 # /sys/class/rfkill/rfkill*/{type,hard}.
 r_dir_file(pc_radios, sysfs)
+
+# pc-radio-keys (wifi/pc-radio-keys.c) runs in the same domain: it reads the radio keys from /dev/input (watched
+# for new devices) and runs pc-radios.sh for each press. /dev/rfkill has no type of its own (device), which the
+# policy does not let a vendor domain open: that part is still left to permissive mode.
+allow pc_radios input_device:dir r_dir_perms;
+allow pc_radios input_device:chr_file r_file_perms;
+allow pc_radios pc_radios_exec:file rx_file_perms;
