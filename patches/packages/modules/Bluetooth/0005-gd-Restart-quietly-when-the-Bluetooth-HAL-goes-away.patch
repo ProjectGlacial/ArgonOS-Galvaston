@@ -1,0 +1,55 @@
+From fb80c8643f0c0cbfa3bb0fbe3d2156c45648f4df Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Sat, 19 Dec 2026 09:09:03 -0400
+Subject: [PATCH] gd: Restart quietly when the Bluetooth HAL goes away
+
+On resume from sleep a USB controller that lost power is reset and comes
+back as a new HCI device, and the HAL goes away with the old one. The
+stack waited a second and aborted ("The Bluetooth HAL died."), leaving a
+crash report on every resume, before the system restarted Bluetooth.
+
+The death recipient now logs, dumps the stop watch log and exits with
+status 0, as the process does when Bluetooth turns off. The system
+restarts Bluetooth the same way it did after the crash, a second sooner.
+At shutdown, when the HAL is sometimes stopped first, the stack no longer
+crashes either.
+
+Change-Id: I0acc203bca1f23d81407b8b75d0689e0adb88dce
+---
+ system/gd/hal/hci_backend_aidl.cc | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/system/gd/hal/hci_backend_aidl.cc b/system/gd/hal/hci_backend_aidl.cc
+index 26a3e14..9c2e5cf 100644
+--- a/system/gd/hal/hci_backend_aidl.cc
++++ b/system/gd/hal/hci_backend_aidl.cc
+@@ -20,6 +20,7 @@
+ #include <android/binder_manager.h>
+ #include <bluetooth/log.h>
+ #include <com_android_bluetooth_flags.h>
++#include <unistd.h>
+ 
+ #include <chrono>
+ #include <format>
+@@ -96,11 +97,14 @@ public:
+ 
+     death_recipient_ =
+             ::ndk::ScopedAIBinder_DeathRecipient(AIBinder_DeathRecipient_new([](void* /* cookie*/) {
+-              log::error("The Bluetooth HAL service died. Dumping logs and crashing in 1 second.");
++              // The HAL goes away with its controller: a USB controller reset on resume from
++              // sleep comes back as a new HCI device without the state this stack set up. Leave
++              // the way Bluetooth leaves when it turns off: the system restarts it on the
++              // controller that is there now. Crashing did the same with a crash report on every
++              // resume, and at shutdown, when the HAL is sometimes stopped first, this is quiet.
++              log::error("The Bluetooth HAL service died. Exiting so Bluetooth restarts.");
+               common::StopWatch::DumpStopWatchLog();
+-              // At shutdown, sometimes the HAL service gets killed before Bluetooth.
+-              std::this_thread::sleep_for(std::chrono::seconds(1));
+-              log::fatal("The Bluetooth HAL died.");
++              _exit(0);
+             }));
+ 
+     auto death_link = AIBinder_linkToDeath(hci_->asBinder().get(), death_recipient_.get(), this);
+-- 
+2.56.1
+
