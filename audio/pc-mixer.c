@@ -169,6 +169,21 @@ static void set_amplifier_channels(struct mixer *mixer)
 	}
 }
 
+static void set_bytes(struct mixer *mixer, const char *name, const unsigned char *bytes, size_t count)
+{
+	struct mixer_ctl *ctl = mixer_get_ctl_by_name(mixer, name);
+	if (!ctl || mixer_ctl_get_type(ctl) != MIXER_CTL_TYPE_BYTE || mixer_ctl_set_array(ctl, bytes, count))
+		return;
+	printf("%s = %zu bytes\n", name, count);
+	touched++;
+}
+
+static int is_card(struct mixer *mixer, const char *card)
+{
+	const char *name = mixer_get_name(mixer);
+	return name && !strcmp(name, card);
+}
+
 /*
  * A Bay Trail or Cherry Trail board (the Atom's SST DSP with an ES8316, #328: a Chuwi Hi12) has a mixer inside
  * the DSP: the front-end PCMs reach the codec's SSP only when the media and codec_out switches are on, and
@@ -400,6 +415,18 @@ static void set_rt5645_jack(struct mixer *mixer)
 	set_rt5645_outputs(mixer, jack ? is_plugged(jack) : -1);
 }
 
+/*
+ * The RT5650's speaker equalizer of the chtrt5650 UCM verb (Intel/chtrt5650/HiFi.conf, "Speaker HWEQ"): register and
+ * value pairs, 16 bits each, big-endian, ending with EQ_CTRL2 (0x00b1). The codec keeps them and writes them to its
+ * registers each time the speaker powers up (rt5645_spk_event). The rest of the control stays zero.
+ */
+static const unsigned char RT5650_SPEAKER_HWEQ[] = {
+	1, 164, 237, 135, 1, 165, 0, 0, 1, 166, 237, 135, 1, 167, 0, 0,
+	1, 192, 30, 196, 1, 193, 0, 0, 1, 194, 30, 196, 1, 195, 0, 0,
+	1, 196, 31, 180, 1, 197, 0, 75, 1, 198, 31, 180, 1, 199, 31, 180,
+	1, 200, 0, 75, 1, 201, 31, 180, 0, 177, 51, 224,
+};
+
 static void set_sst(struct mixer *mixer)
 {
 	if (!has_sst(mixer))
@@ -426,6 +453,8 @@ static void set_sst(struct mixer *mixer)
 			if (!strcmp(name, RT5645_LEVELS[j].name))
 				set_value(ctl, name, RT5645_LEVELS[j].value);
 	}
+	if (rt5645 && is_card(mixer, "chtrt5650"))
+		set_bytes(mixer, "Speaker HWEQ", RT5650_SPEAKER_HWEQ, sizeof RT5650_SPEAKER_HWEQ);
 	if (rt5645)
 		set_rt5645_jack(mixer);
 }
