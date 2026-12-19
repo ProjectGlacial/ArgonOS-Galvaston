@@ -11,8 +11,6 @@ vendor.pc.power.battery_tuned u:object_r:vendor_pc_power_prop:s0 exact bool
 # watts, empty without a control) and the firmware's limits found at boot.
 # The Intel GPU cap in effect ("card0:i915:75", percent of its original maximum frequency).
 vendor.pc.power.gpu_cap u:object_r:vendor_pc_power_prop:s0 exact string
-# PCI addresses of the storage links whose firmware left ASPM L1 off ("0000:04:00.0,0000:05:00.0"), read back after a restart.
-vendor.pc.power.l1_off u:object_r:vendor_pc_power_prop:s0 exact string
 # What hwp_dynamic_boost and intel_c1_demotion held before the HAL first turned them off.
 vendor.pc.power.hwp_boost_original u:object_r:vendor_pc_power_prop:s0 exact string
 vendor.pc.power.c1_demotion_original u:object_r:vendor_pc_power_prop:s0 exact string

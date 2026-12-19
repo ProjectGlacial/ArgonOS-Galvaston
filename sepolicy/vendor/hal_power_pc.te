@@ -14,7 +14,7 @@ allow hal_power_pc sysfs_devices_system_cpu:file w_file_perms;
 
 # The other knobs sit at paths that change with the hardware (each PCI and USB device's
 # power/control, each SATA host, each battery's charge thresholds, IdeaPad's platform device), which
-# genfscon cannot name one by one, plus fixed ones in plain sysfs (platform_profile, pcie_aspm and
+# genfscon cannot name one by one, plus fixed ones in plain sysfs (platform_profile and the
 # snd_hda_intel parameters). Batteries are sysfs_batteryinfo where a device labels them so.
 r_dir_file(hal_power_pc, sysfs)
 allow hal_power_pc sysfs:file w_file_perms;

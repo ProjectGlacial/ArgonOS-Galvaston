@@ -7,8 +7,6 @@
 #include "Sysfs.h"
 
 #include <android-base/logging.h>
-#include <android-base/properties.h>
-#include <android-base/strings.h>
 
 #include <array>
 
@@ -128,12 +126,9 @@ bool isSurfaceKeyboardCover(const std::string& device) {
 
 void DeviceTuning::apply(bool onBattery) {
     LOG(INFO) << (onBattery ? "on battery: device power saving" : "on AC: device defaults");
-    // Before the policy is written: this is the only time the links show what the firmware chose.
-    rememberFirmwareL1();
     for (const Knob& knob : knobs()) {
         onBattery ? toBattery(knob) : toAc(knob);
     }
-    batteryApplied_ = onBattery;
     if (onBattery) return;
     // Once AC has put every knob back, what the knobs hold are AC values again, worth saving.
     // Values of devices unplugged on battery go too: a new device on that port has its own.
@@ -142,9 +137,12 @@ void DeviceTuning::apply(bool onBattery) {
 }
 
 std::vector<DeviceTuning::Knob> DeviceTuning::knobs() {
-    // ASPM's powersupersave adds the L1 substates; kernels or firmware without them take powersave.
+    // The PCIe ASPM policy stays "default" on battery too: each link keeps the states its firmware gave
+    // it, so an NVMe link the firmware put in L1 still saves (#351). powersupersave turned L0s, L1 and
+    // the L1 substates on for links the firmware had left off, and some do not survive it: the Samsung
+    // AHCI SSD of the MacBook Air 7,2 left the bus (#184), and an HP 245 G8 (Ryzen 3 3300U) froze the
+    // moment the charger came out, with them forced on its SATA link and on its GPU and USB link (#410).
     std::vector<Knob> knobs = {
-            {"/sys/module/pcie_aspm/parameters/policy", {"powersupersave", "powersave"}, "default"},
             {"/sys/module/snd_hda_intel/parameters/power_save", {"1"}, "0"},
             {"/sys/module/snd_hda_intel/parameters/power_save_controller", {"Y"}, "N"},
     };
@@ -185,11 +183,19 @@ void DeviceTuning::addPanels(std::vector<Knob>& knobs) {
 // through (a Galaxy Book 12 kept "charging" without charging after a replug); the SMBus host and the PMC
 // (0x0c05, 0x0580) are of the same kind. With s2idle every one of them goes to D3: S0ix needs it.
 static constexpr std::array<const char*, 4> kAwakePciClasses = {"0x06", "0x1180", "0x0c05", "0x0580"};
-// A USB controller that sleeps must still be able to wake the PC for the keyboard behind it.
+// A USB controller that sleeps must still be able to wake the PC for the keyboard behind it. Whether it
+// sleeps at runtime is xhci-pci's choice: it allows it on controllers known to handle it (xHCI 1.2 and
+// later, Ice Lake, Tiger Lake and a few AMD ones) and leaves it "on" for the others, such as the Raven
+// and Picasso controllers (1022:15e0, 15e1), whose suspend is broken. Forcing "auto" over that choice
+// was one of the two things that changed on battery when an HP 245 G8 froze (#410).
 static constexpr char kUsbControllerClass[] = "0x0c03";
+// GPUs (display class 0x03) are left to their driver too: i915, xe, nouveau and amdgpu allow runtime PM
+// themselves where it works, and keep it "on" where it does not (i915's discrete cards, amdgpu without
+// runtime PM, as on APUs).
+static constexpr char kDisplayControllerClass[] = "0x03";
 // Storage controllers (SATA/AHCI 0x0106, NVMe 0x0108, RAID, SCSI) never sleep: the system image is
 // mapped from the disk behind one, and a drive that leaves the bus mid-run kills init with SIGBUS. A
-// disk that sleeps is not worth that. Their link keeps the ASPM states the policy gives it.
+// disk that sleeps is not worth that. Their link keeps the ASPM states its firmware gave it.
 static constexpr char kStorageControllerClass[] = "0x01";
 // Wired network cards (Ethernet, 0x0200) never sleep at runtime. r8169 suspends a card that is up without a
 // link after 10 seconds and leaves its PHY linked at 10 Mb/s for wake-on-LAN, so only a PME brings it back
@@ -197,24 +203,6 @@ static constexpr char kStorageControllerClass[] = "0x01";
 // end shows a link and Android never sees one. An idle card costs little; a cable that does nothing is a
 // broken network. Wi-Fi cards (0x0280) are not matched.
 static constexpr char kEthernetControllerClass[] = "0x0200";
-// A storage link keeps the L1 state its firmware gave it. The policy written on battery
-// (powersupersave) turns L1 on for every link, also for one the firmware left off, and some drives do
-// not come back from it: the Samsung AHCI SSD of the MacBook Air 7,2 (#184) left the bus and init died
-// with SIGBUS; the DRAM-less SSD of an HP 245 G8 (AMD AHCI 1022:7901, #410) stopped writing the second
-// the charger came out. A link the firmware left with L1 on (an NVMe link spends most of its time in
-// L1) keeps it, which is what #351 asked for. The L1 state is read before the policy is written, and
-// the addresses of the links with L1 off are kept in this property for a HAL that restarts on battery.
-static constexpr char kL1OffProp[] = "vendor.pc.power.l1_off";
-// The MacBook's SSD stays off even if its firmware had L1 on: the log of #184 never showed that state.
-static constexpr char kNoL1StorageId[] = "0x144d:0xa801";
-
-static std::string readPciId(const std::string& base) {
-    return readValue(base + "/vendor") + ":" + readValue(base + "/device");
-}
-
-static bool isStorageController(const std::string& base) {
-    return readValue(base + "/class").rfind(kStorageControllerClass, 0) == 0;
-}
 
 static bool isSleepingWithS3() {
     return readValue("/sys/power/mem_sleep").find("[deep]") != std::string::npos;
@@ -227,58 +215,27 @@ static bool isAwakePciClass(const std::string& pciClass) {
     return false;
 }
 
-// Every other PCI device, GPUs and USB controllers included: a driver without runtime PM support just
-// ignores auto. If a machine loses USB devices on battery, the USB controllers (class 0x0c03) are
-// the first ones to leave out here.
+// Every other PCI device gets runtime PM: a driver without runtime PM support keeps its usage count and
+// just ignores auto.
 void DeviceTuning::addPciDevices(std::vector<Knob>& knobs) {
     for (const std::string& device : listDir(kPciDevices)) {
         const std::string base = std::string(kPciDevices) + "/" + device;
         const std::string pciClass = readValue(base + "/class");
         if (isSleepingWithS3() && isAwakePciClass(pciClass)) continue;
-        if (pciClass.rfind(kStorageControllerClass, 0) == 0) {
-            // Last in the list, so it wins over the global policy written first.
-            if (l1Off_.count(device) > 0 || readPciId(base) == kNoL1StorageId) {
-                knobs.push_back({base + "/link/l1_aspm", {"0"}, "0", false});
-            }
-            continue;
-        }
+        if (pciClass.rfind(kStorageControllerClass, 0) == 0) continue;
         if (pciClass.rfind(kEthernetControllerClass, 0) == 0) continue;
-        knobs.push_back({base + "/power/control", {"auto"}, "on"});
+        if (pciClass.rfind(kDisplayControllerClass, 0) == 0) continue;
         if (pciClass.rfind(kUsbControllerClass, 0) == 0) {
             knobs.push_back({base + "/power/wakeup", {"enabled"}, "enabled"});
             // D3hot only: D3cold cuts the dock's port power and the dock re-enumerates (#294).
             if (isFlex10A()) knobs.push_back({base + "/d3cold_allowed", {"0"}, "1"});
+            continue;
         }
+        knobs.push_back({base + "/power/control", {"auto"}, "on"});
     }
 }
 
-DeviceTuning::DeviceTuning(bool valuesAreDefaults) : valuesAreDefaults_(valuesAreDefaults) {
-    // The property outlives the HAL until reboot, as the kernel's ASPM state does.
-    for (const std::string& address :
-         android::base::Split(android::base::GetProperty(kL1OffProp, ""), ",")) {
-        if (!address.empty()) l1Off_.insert(address);
-    }
-}
-
-// Reads each storage link's L1 state the first time it is seen, while it is still the firmware's: on
-// AC, or on battery before the battery side has been applied. A link that shows up later on battery
-// (hot plug) already carries the policy and counts as L1 on. After a restart on battery with the
-// battery values left behind, the property has the answer.
-void DeviceTuning::rememberFirmwareL1() {
-    if (!valuesAreDefaults_ || batteryApplied_) return;
-    bool changed = false;
-    for (const std::string& device : listDir(kPciDevices)) {
-        const std::string base = std::string(kPciDevices) + "/" + device;
-        if (!isStorageController(base) || !l1Seen_.insert(device).second) continue;
-        if (readValue(base + "/link/l1_aspm") != "0") continue;
-        changed = l1Off_.insert(device).second || changed;
-    }
-    if (changed) saveL1Off();
-}
-
-void DeviceTuning::saveL1Off() const {
-    android::base::SetProperty(kL1OffProp, android::base::Join(l1Off_, ","));
-}
+DeviceTuning::DeviceTuning(bool valuesAreDefaults) : valuesAreDefaults_(valuesAreDefaults) {}
 
 void DeviceTuning::addUsbDevices(std::vector<Knob>& knobs) {
     const std::vector<std::string> entries = listDir(kUsbDevices);
@@ -332,7 +289,7 @@ void DeviceTuning::suspendUnboundPci() {
 
 void DeviceTuning::toBattery(const Knob& knob) {
     if (!exists(knob.path)) return;
-    if (knob.restores && valuesAreDefaults_ && saved_.count(knob.path) == 0) {
+    if (valuesAreDefaults_ && saved_.count(knob.path) == 0) {
         saved_[knob.path] = readCurrentChoice(knob.path);
     }
     for (const std::string& value : knob.battery) {
@@ -341,10 +298,6 @@ void DeviceTuning::toBattery(const Knob& knob) {
 }
 
 void DeviceTuning::toAc(const Knob& knob) {
-    if (!knob.restores) {
-        writeValue(knob.path, knob.ac);
-        return;
-    }
     auto saved = saved_.find(knob.path);
     if (saved != saved_.end()) {
         writeValue(knob.path, saved->second);
