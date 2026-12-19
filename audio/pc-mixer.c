@@ -16,7 +16,8 @@
  *
  * An ASoC board (a Steam Deck's acp5x, #283: NAU8821 headset codec, two CS35L41 speaker amplifiers named
  * Left and Right) leaves each CS35L41's "AMP Enable" switch off, and the internal microphone's pin switch
- * is a control of the card too (the board's UCM profile turns them on). Those switches go on.
+ * is a control of the card too (the board's UCM profile turns them on). Those switches go on, and the rest of
+ * that profile is set too (#434): each amplifier's DSP takes one channel, and the internal microphone is enabled.
  *
  * A display's sound (HDMI and DisplayPort, #283: a Steam Deck's monitor on USB-C) is made by an HD Audio
  * converter whose digital output stays disabled until the PCM's "IEC958 Playback Switch" is on: the HAL
@@ -182,6 +183,58 @@ static int is_card(struct mixer *mixer, const char *card)
 {
 	const char *name = mixer_get_name(mixer);
 	return name && !strcmp(name, card);
+}
+
+/*
+ * The Steam Deck's acp5x card (#434), as its UCM profile sets it (AMD/acp5x: acp5x.conf BootSequence, HiFi.conf
+ * verb, Speaker and Mic devices), in the profile's order. Each CS35L41 plays the slot its DSP takes: "PCM Source"
+ * on ASP played ASPRX1, the left channel, on both amplifiers, and the right channel was lost. The DSP's inputs
+ * come first, then the preload that loads its firmware (cirrus/cs35l41-dsp1-spk-prot-vlv1776). The NAU8821's
+ * internal microphone needs "DMIC Enable", or the capture path never powers up and records silence. The profile
+ * also writes "Digital Playback Volume" at 252 first, past the control's top (alsa-lib clamps it), and then at
+ * 192: only the 192 is kept.
+ */
+static const struct { const char *name; int value; const char *item; } ACP5X_SEQUENCE[] = {
+	{ "Left Analog PCM Volume", 17, NULL }, { "Right Analog PCM Volume", 17, NULL },
+	{ "Left Digital PCM Volume", 870, NULL }, { "Right Digital PCM Volume", 870, NULL },
+	{ "Headphone Volume", 2, NULL }, { "Digital Playback Volume", 192, NULL },
+	{ "Mic Volume", 252, NULL }, { "Frontend PGA Volume", 27, NULL },
+	{ "ADC Phase Switch", 1, NULL },
+	{ "Left PCM Source", 0, "DSP" }, { "Right PCM Source", 0, "DSP" },
+	{ "Left DSP RX1 Source", 0, "ASPRX1" }, { "Right DSP RX1 Source", 0, "ASPRX2" },
+	{ "Left DSP RX2 Source", 0, "ASPRX1" }, { "Right DSP RX2 Source", 0, "ASPRX2" },
+	{ "Left DSP1 Preload Switch", 1, NULL }, { "Right DSP1 Preload Switch", 1, NULL },
+	{ "Int Mic Switch", 1, NULL }, { "DMIC Enable Switch", 1, NULL },
+};
+
+/* The NAU8821's ADC biquad filter of the HiFi verb ("BIQ Coefficients"), set after "ADC Phase Switch". */
+static const unsigned char ACP5X_BIQ[] = {
+	0x03, 0x5a, 0x00, 0x06, 0xfc, 0xac, 0x00, 0x00, 0xfe, 0x58,
+	0x00, 0x00, 0x03, 0x50, 0x00, 0x06, 0xfe, 0x58, 0x00, 0x08,
+};
+
+static void set_item(struct mixer_ctl *ctl, const char *name, const char *item)
+{
+	if (mixer_ctl_set_enum_by_string(ctl, item))
+		return;
+	printf("%s = %s\n", name, item);
+	touched++;
+}
+
+static void set_acp5x(struct mixer *mixer)
+{
+	if (!is_card(mixer, "acp5x"))
+		return;
+	for (size_t i = 0; i < sizeof ACP5X_SEQUENCE / sizeof *ACP5X_SEQUENCE; i++) {
+		const char *name = ACP5X_SEQUENCE[i].name;
+		struct mixer_ctl *ctl = mixer_get_ctl_by_name(mixer, name);
+		if (ctl && ACP5X_SEQUENCE[i].item)
+			set_item(ctl, name, ACP5X_SEQUENCE[i].item);
+		if (ctl && !ACP5X_SEQUENCE[i].item)
+			set_value(ctl, name, ACP5X_SEQUENCE[i].value);
+		if (!strcmp(name, "ADC Phase Switch"))
+			set_bytes(mixer, "BIQ Coefficients", ACP5X_BIQ, sizeof ACP5X_BIQ);
+	}
 }
 
 /*
@@ -778,6 +831,7 @@ int main(int argc, char **argv)
 	set_digital(mixer);
 	set_soundwire(mixer);
 	set_amplifier_channels(mixer);
+	set_acp5x(mixer);
 	set_sst(mixer);
 	if (!touched)
 		set_by_suffix(mixer);
