@@ -113,7 +113,18 @@ esac
 # laptop's Wi-Fi key) kept the Wi-Fi toggle from ever turning on, and a laptop's own switch blocks
 # every radio of its kind, Bluetooth too. Unblock them all, and the default for adapters plugged in
 # later (RFKILL_OP_CHANGE_ALL with type 0, every kind).
-printf '\000\000\000\000\000\003\000\000' > /dev/rfkill
+# ueventd makes /dev/rfkill a moment after rfkill registers it (cfg80211 above can be what loads
+# rfkill). Written before that, the redirect left a plain file there for the whole boot and the node
+# never came: on an HP ZBook the Bluetooth HAL read these bytes back, could not unblock the radio
+# that btusb brings back on resume, and Bluetooth stayed off. Wait for the node, never make the file.
+if [ -e /sys/class/misc/rfkill ]; then
+    tries=0
+    while [ ! -c /dev/rfkill ] && [ $tries -lt 30 ]; do
+        sleep 0.1
+        tries=$((tries + 1))
+    done
+fi
+[ -c /dev/rfkill ] && printf '\000\000\000\000\000\003\000\000' > /dev/rfkill
 for radio in /sys/class/rfkill/rfkill*; do
     echo 0 > "$radio/soft"
 done
