@@ -2532,8 +2532,9 @@ static int add_stick_folder(const char *root, struct plan *p)
 	return 1;
 }
 
-/* A stick that is the ISO itself holds no such folder: the first FAT32 or exFAT stick next to it that has one.
- * Mounted like the boot logs' second stick (mount_log_stick), so both can share it. */
+/* A stick that is the ISO itself holds no such folder: the first FAT32 or exFAT stick next to it that has one. Looked
+ * into read-only; the one kept is made read-write like the boot logs' second stick (mount_log_stick), so both can
+ * share it (the kernel refuses a second mount of a partition in another mode). */
 static void add_second_stick_addons(struct plan *p)
 {
 	static const char *const FAT[] = { "vfat", "exfat" };
@@ -2547,11 +2548,13 @@ static void add_second_stick_addons(struct plan *p)
 			continue;
 		snprintf(dev, sizeof dev, "/dev/%s", e->d_name);
 		for (size_t i = 0; i < sizeof FAT / sizeof *FAT && !found; i++) {
-			if (mount(dev, ADDON_STICK_MOUNT, FAT[i], MS_NOATIME, NULL))
+			if (mount(dev, ADDON_STICK_MOUNT, FAT[i], MS_RDONLY | MS_NOATIME, NULL))
 				continue;
 			found = add_stick_folder(ADDON_STICK_MOUNT, p);
 			if (!found)
 				umount(ADDON_STICK_MOUNT);
+			if (found && mount(NULL, ADDON_STICK_MOUNT, NULL, MS_REMOUNT | MS_NOATIME, NULL))
+				say("the add-on stick stays read-only: %s", strerror(errno));
 		}
 		if (found)
 			say("add-ons from the second stick %s", dev);
