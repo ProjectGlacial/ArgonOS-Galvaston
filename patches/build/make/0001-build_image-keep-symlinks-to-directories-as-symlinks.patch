@@ -1,0 +1,33 @@
+From 5e86d35cf4632a3073ca812165d3f358a591bea4 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Sat, 19 Dec 2026 07:38:23 -0400
+Subject: [PATCH] build_image: keep symlinks to directories as symlinks
+
+CopyInputDirectory tested os.path.isdir(), which follows symlinks, so a
+symlink to a directory in the staging dir became an empty directory in
+the image. linux-firmware has such links (nvidia/ad107 -> ad102,
+nvidia/ga106/gsp -> ../ga102/gsp, intel/sof-ace-tplg), and the GPUs
+that use them found no firmware. Such links are now hard linked like
+symlinks to files, so they stay symlinks with the same target.
+---
+ tools/releasetools/build_image.py | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/tools/releasetools/build_image.py b/tools/releasetools/build_image.py
+index 4d59cee..cf6bd28 100755
+--- a/tools/releasetools/build_image.py
++++ b/tools/releasetools/build_image.py
+@@ -949,7 +949,9 @@ def CopyInputDirectory(src, dst, filter_file):
+         sys.exit(f"{line}: escapes staging directory by starting with ../ or /")
+       full_src = os.path.join(src, line)
+       full_dst = os.path.join(dst, line)
+-      if os.path.isdir(full_src):
++      # os.path.isdir follows symlinks: a symlink to a directory would come out as an empty directory.
++      # Hard link it like any other symlink so it stays a symlink with the same target.
++      if os.path.isdir(full_src) and not os.path.islink(full_src):
+         os.makedirs(full_dst, exist_ok=True)
+       else:
+         os.makedirs(os.path.dirname(full_dst), exist_ok=True)
+-- 
+2.56.1
+

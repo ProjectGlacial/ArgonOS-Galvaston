@@ -141,6 +141,8 @@ PRODUCT_COPY_FILES += \
 # and a link to a folder came out as an empty file: the GSP firmware of most NVIDIA GPUs from Turing on
 # (nvidia/ga106/gsp -> ../ga102/gsp) and Intel's sof-ace-tplg were missing (#257). A tree without that
 # Android.bp (staged before it existed) still gets its links to files as copies.
+# The links to folders also need patches/build/make: build_image.py turned them into empty folders while
+# copying the staging dir, so nvidia/ad103-ad107 and the ga10x/tu10x gsp links were still empty in system.img (#424).
 PC_FIRMWARE_DIR ?= vendor/pc/firmware
 PC_FIRMWARE_LINKS_BP := $(wildcard $(PC_FIRMWARE_DIR)/Android.bp)
 PC_FIRMWARE_FILES := $(shell cd $(PC_FIRMWARE_DIR) 2>/dev/null && \
