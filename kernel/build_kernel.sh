@@ -46,7 +46,7 @@ done
 # touch screens, Marvell Wi-Fi and Bluetooth quirks, the Surface Aggregator's RTC and devices, buttons,
 # Type Cover, shutdown and GPE quirks. They act on Surface hardware only. Left out: secureboot (its NX
 # revert does nothing with CONFIG_EFI_DXE_MEM_ATTRIBUTES, and Android does not hibernate) and cameras
-# (no camera HAL for IPU3, and it changes ACPI device enumeration on every PC).
+# (it changes ACPI device enumeration on every PC; SURFACE_PICKS below takes single patches of it).
 SURFACE=${KERNEL_SURFACE_PATCHES:-$TOP/external/linux-surface/patches/7.2}
 SURFACE_SETS=(surface3 mwifiex ath10k ipts ithc surface-sam surface-sam-over-hid surface-button
     surface-typecover surface-shutdown surface-gpe amd-gpio hid-surface)
@@ -75,9 +75,48 @@ surface_applied() {
         cmp -s "$1/$file" "$SRC/$file" || return 1
     done < <(cd "$1" && find . -type f)
 }
+# Single patches of linux-surface's cameras set, by the first line of their subject, for the IPU3 cameras of
+# the Surface Go (#426). The TPS68470 PMIC passes I2C on to the devices wired behind it (daisy chain). The rear
+# camera's focus motor (DW9719) waits for its supply before it is probed: a sensor whose focus motor never
+# probes keeps the CIO2 from registering any camera. The OV8865 programs its mode when the stream starts: the
+# focus motor keeps it powered, so it never resumed with a new mode. No other set touches their files; they go
+# on after the series, as patches-on-surface do.
+SURFACE_PICKS_SET=cameras
+SURFACE_PICKS=(
+    "platform/x86: int3472: Enable I2c daisy chain"
+    "media: i2c: dw9719: fix probe error on surface go 2"
+    "media: i2c: ov8865: Drop the runtime PM usage count on stream"
+    "media: i2c: ov8865: Program the sensor on stream start"
+)
+# Writes each picked patch of set file $1 to folder $2 (NN.patch, in the set's order); fails unless every
+# subject in SURFACE_PICKS is found exactly once.
+surface_pick() {
+    printf '%s\n' "${SURFACE_PICKS[@]}" | awk -v out="$2" '
+        NR == FNR { want[$0] = 1; next }
+        function flush() {
+            if (keep != "") { n++; file = sprintf("%s/%02d.patch", out, n); printf "%s", buf > file; close(file); got[keep]++ }
+            buf = ""; keep = ""; header = 1
+        }
+        /^From [0-9a-f]+ Mon Sep 17 00:00:00 2001$/ { flush() }
+        { buf = buf $0 "\n" }
+        header && /^Subject: / { subject = $0; sub(/^Subject: (\[[^]]*\] )?/, "", subject); if (subject in want) keep = subject }
+        header && /^$/ { header = 0 }
+        END {
+            flush()
+            for (w in want) if (got[w] != 1) { printf "build_kernel: \"%s\" is %d times in the set\n", w, got[w] > "/dev/stderr"; bad = 1 }
+            exit bad
+        }' - "$1"
+}
+found=("$SURFACE"/[0-9][0-9][0-9][0-9]-"$SURFACE_PICKS_SET".patch)
+[[ -f ${found[0]} ]] || { echo "build_kernel: no linux-surface patch set $SURFACE_PICKS_SET in $SURFACE" >&2; exit 1; }
+PICKED=$OUT/surface-picked
+rm -rf "$PICKED"
+mkdir -p "$PICKED"
+surface_pick "${found[0]}" "$PICKED"
 # Our fixes to files the Surface series adds (kernel/patches-on-surface/*.patch): they cannot go with
 # kernel/patches (those apply first). They come off before the series is checked, and go back on after it.
-ON_SURFACE=("$HERE"/patches-on-surface/*.patch)
+# The picked patches come first.
+ON_SURFACE=("$PICKED"/*.patch "$HERE"/patches-on-surface/*.patch)
 for ((i = ${#ON_SURFACE[@]} - 1; i >= 0; i--)); do
     git -C "$SRC" apply --reverse --check "${ON_SURFACE[i]}" 2>/dev/null &&
         git -C "$SRC" apply --reverse "${ON_SURFACE[i]}"
