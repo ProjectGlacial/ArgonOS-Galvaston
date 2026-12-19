@@ -7,6 +7,17 @@
 
 log() { echo "pc-audio: $*" > /dev/kmsg; }
 
+# Logs the lines read from stdin after the words $*, joined in records under 1 KB: /dev/kmsg refuses a longer
+# write, and the line with card 0's levels (about 60 controls) never made it to the log (#431).
+log_joined() {
+    kmsg_prefix="$* " kmsg_line=
+    while read -r kmsg_item; do
+        [ $((${#kmsg_prefix} + ${#kmsg_line} + ${#kmsg_item})) -gt 900 ] && { log "$kmsg_prefix$kmsg_line"; kmsg_line=; }
+        kmsg_line="$kmsg_line$kmsg_item "
+    done
+    log "$kmsg_prefix$kmsg_line"
+}
+
 # A card that plays through speakers or a headphone jack: an HD Audio codec that is not HDMI or
 # DisplayPort, an AC'97 codec (older PCs, and VMware's default ES1371, whose mixer the kernel leaves
 # muted: #50), or Intel's SOF.
@@ -461,7 +472,7 @@ apply_digital() {
     for card in /proc/asound/card[0-9]*; do
         [ "${card#/proc/asound/card}" = 0 ] && continue
         grep -qiE '^Codec:.*(hdmi|displayport)' "$card"/codec#* 2>/dev/null || continue
-        log "${card##*/} is $(cat "$card/id"): $(/vendor/bin/pc-mixer "${card#/proc/asound/card}" digital 2>&1 | tr '\n' ' ')"
+        /vendor/bin/pc-mixer "${card#/proc/asound/card}" digital 2>&1 | log_joined "${card##*/} is $(cat "$card/id"):"
     done
 }
 
@@ -482,7 +493,7 @@ start_mic_follower() {
 }
 
 apply_levels() {
-    log "card 0 is $(cat /proc/asound/card0/id): $(/vendor/bin/pc-mixer 0 2>&1 | tr '\n' ' ')"
+    /vendor/bin/pc-mixer 0 2>&1 | log_joined "card 0 is $(cat /proc/asound/card0/id):"
     apply_digital
     start_mic_follower
 }
