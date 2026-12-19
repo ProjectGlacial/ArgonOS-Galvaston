@@ -1,6 +1,7 @@
 // Sets the system's default apps (etc/preferred-apps of every partition) for the people set up before an
 // update brought them, where Android would otherwise ask which app to use. Android itself applies those files
 // only when a person is set up.
+// In user 0 it also plays the startup sound once the login screen is up (StartupSound).
 android_app {
     name: "PcPreferredApps",
     srcs: ["src/**/*.java"],

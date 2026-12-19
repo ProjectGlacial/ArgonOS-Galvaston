@@ -2799,6 +2799,17 @@ Both are in `/product/app` (`PcBackTalk`, `PcEspeak`) and keep their upstream si
     folder. Nothing is remembered between runs: what is on disk decides, so clearing eSpeak NG's data in Settings is
     repaired at the next boot. Works on the live stick too. (SELinux is permissive for now: at enforcing, init needs
     a rule to write `app_data_file`, which the platform's neverallow rules allow only to the app and `installd`.)
+- **Startup sound**: a short chime once the login screen is up, so a person who cannot see the screen knows the PC
+  has started. `PcPreferredApps` (`StartupSoundReceiver`, `StartupSound`) plays it in user 0 at
+  `LOCKED_BOOT_COMPLETED`, which Android sends after the boot animation is gone and the login screen (or, on the first
+  boot, the setup wizard) is drawn. The people's users get that broadcast at sign in and are skipped. It plays once per
+  kernel boot (it keeps `/proc/sys/kernel/random/boot_id` in its device protected storage), so a restart of
+  system_server, SystemUI or the app repeats nothing. `Settings.Global` `pc_startup_sound` decides: unset or `-1`
+  plays it when any user, the login screen's own included, has an accessibility service with spoken feedback on
+  (BackTalk, TalkBack; not silent services such as the key mapper's), `1` always, `0` never. The sound is AOSP's
+  `NFCSuccess.ogg` (`/product/media/audio/ui`, from `AudioPackage14`, Apache 2.0) at half level on the system
+  stream, which is the media volume here (`config_single_volume`); nothing plays while that volume is muted or at
+  zero. Logcat tag `PcStartupSound`. Try it with `adb shell settings put global pc_startup_sound 1` and a restart.
 - The Google apps edition hides both (`GAPPS_HIDDEN` in `addons/make_addon.py`), leaves the overlay off
   (`editions/overlay-config-google.xml`) and keeps TalkBack and Google's voice from the Googlebook image (#156).
 - The APKs are never in git. `a11y/fetch_a11y.sh` downloads the pinned releases (size and sha256 in the script) into the

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No activity: it runs once per person after each update that changes the default apps files, and once to restore the accessibility shortcut default and set eSpeak NG as the default voice. -->
+<!-- No activity: it runs once per person after each update that changes the default apps files, and once to restore the accessibility shortcut default and set eSpeak NG as the default voice. In user 0 it also plays the startup sound (StartupSound) at each boot. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.lineageos.pcpreferredapps">
 
@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <!-- Every app that opens a file type counts, to tell whether Android would ask. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Startup sound: whether any person's user has a screen reader on (signature level). -->
+    <uses-permission android:name="android.permission.MANAGE_USERS" />
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
     <application
         android:label="@string/app_name"
@@ -19,6 +22,15 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <!-- Direct boot aware on its own: LOCKED_BOOT_COMPLETED is the first broadcast after the login screen is up. -->
+        <receiver
+            android:name=".StartupSoundReceiver"
+            android:directBootAware="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
     </application>
