@@ -1095,6 +1095,13 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   (Chuwi MiniBook X, #142) the image came out turned 90°, so `rootdir/pc-camera.sh` (init.pc.rc, post-fs, DMI match)
   binds `camera/external_camera_config_portrait_panel.xml` (`Orientation degree="90"`) over
   `/vendor/etc/external_camera_config.xml` before the camera HAL starts. Add another model to `is_portrait_panel`.
+- **Lowest screen brightness**: with the slider all the way down Android asks for its lowest brightness, which
+  is not off, but the panel's raw backlight level came out 0 and many laptop panels (intel_backlight on an HP ZBook)
+  turn black there. The saved value kept the screen black after a reboot too. While the display is on, the backlight
+  now keeps at least 1% of `max_brightness` or 1 step, whichever is larger (systemd-backlight's floor): in
+  drm_hwcomposer (`utils/SysfsBacklightController.cpp`, 1 step on a backlight whose `scale` is `linear`, as amdgpu's,
+  where 0 is already the firmware's minimum light) and in the backlight HAL (`lights/Lights.cpp`). Only screen off
+  (brightness -1, `bl_power`) turns the backlight off.
 - **MacBook keyboard backlight** (#158): applesmc registers the LED `smc::kbd_backlight`, but under the SMC
   platform device, so Android's input reader never attached it to the keyboard and F5/F6 did nothing.
   `touch/idc/apple-kbd-backlight.idc` (installed by `device.mk` for the internal keyboard product ids

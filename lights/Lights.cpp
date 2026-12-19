@@ -9,6 +9,7 @@
 
 #include <dirent.h>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
@@ -54,11 +55,15 @@ std::optional<std::string> findBacklight() {
     return std::nullopt;
 }
 
-// Android sends the brightness as a gray ARGB color: any channel is the 0-255 level.
+// Android sends the brightness as a gray ARGB color: any channel is the 0-255 level. Level 0 is off;
+// any other level keeps at least 1% of max_brightness or 1 step, whichever is larger, as
+// systemd-backlight does: many laptop panels go black at the lowest raw levels, and the lowest
+// slider position (level 1) would otherwise leave the screen black, even after a reboot.
 int scaleToBacklight(int color, int maxBrightness) {
     int level = color & 0xff;
+    if (level == 0) return 0;
     int value = (level * maxBrightness + 127) / 255;
-    return level > 0 && value == 0 ? 1 : value;
+    return std::max(value, std::max(1, maxBrightness / 100));
 }
 
 class Lights : public BnLights {
