@@ -100,7 +100,8 @@
   <project path="external/intel-media-driver" name="platform/external/intel-media-driver" remote="aosp"
            revision="6dcbb7cdb5d3a325457ef517092c7dcd6a01f142" />
   <!-- i965 VA-API driver for Intel GPUs older than Broadwell (iHD does not support them); our fork of
-       intel/intel-vaapi-driver 2.4.1 with an Android.bp. -->
+       irql-notlessorequal/intel-vaapi-driver 2.4.6 (the maintained i965, as Arch ships it) with an Android.bp,
+       without its hybrid VP9 codec. The 2.4.1 base of Intel's last release is kept as archive/lineage-24.0-2.4.1. -->
   <project path="external/intel-vaapi-driver" name="android_external_intel-vaapi-driver" remote="pc"
            revision="lineage-24.0" />
   <!-- cros-codecs and cros-libva: our forks of chromeos/cros-codecs and chromeos/cros-libva, branch lineage-24.0 =
