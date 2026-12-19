@@ -17,7 +17,8 @@
  * An ASoC board (a Steam Deck's acp5x, #283: NAU8821 headset codec, two CS35L41 speaker amplifiers named
  * Left and Right) leaves each CS35L41's "AMP Enable" switch off, and the internal microphone's pin switch
  * is a control of the card too (the board's UCM profile turns them on). Those switches go on, and the rest of
- * that profile is set too (#434): each amplifier's DSP takes one channel, and the internal microphone is enabled.
+ * that profile is set too (#434): each amplifier's DSP takes one channel, and the internal microphone records
+ * while no headset is in.
  *
  * A display's sound (HDMI and DisplayPort, #283: a Steam Deck's monitor on USB-C) is made by an HD Audio
  * converter whose digital output stays disabled until the PCM's "IEC958 Playback Switch" is on: the HAL
@@ -26,7 +27,8 @@
  * A Bay Trail or Cherry Trail SST card (#328) also gets the DSP's route switches and the levels of its ES8316, NAU88L24, RT5640, RT5645 or RT5650.
  * "pc-mixer CARD digital" sets only those switches, for the cards that have no analog output.
  * "pc-mixer CARD jacks" follows the microphone jacks of a codec whose capture has one source at a time (#342, #387),
- * and the headphone jack of an RT5645 or RT5650, whose speaker goes off while headphones are in (#431).
+ * the headphone jack of an RT5645 or RT5650, whose speaker goes off while headphones are in (#431), and the headset
+ * jack of a Steam Deck, whose internal microphone goes off while a headset is in.
  */
 #include <stdio.h>
 #include <unistd.h>
@@ -185,14 +187,65 @@ static int is_card(struct mixer *mixer, const char *card)
 	return name && !strcmp(name, card);
 }
 
+static int has_ctl(struct mixer *mixer, const char *name)
+{
+	return mixer_get_ctl_by_name(mixer, name) != NULL;
+}
+
+/*
+ * Switches that a jack turns on or off, as a UCM profile's two ConflictingDevice devices do: each switch is on while
+ * the jack is in (plugged 1) or while it is out (plugged 0). The switches that go off are written first, as the
+ * profile disables one device before it enables the other. With no jack control every switch goes on.
+ */
+struct jack_output {
+	const char *name;
+	int plugged;
+};
+
+struct jack_outputs {
+	const char *jack;	/* the BOOL control of the jack */
+	const struct jack_output *outputs;
+	size_t count;
+};
+
+static int is_plugged(struct mixer_ctl *jack)
+{
+	return mixer_ctl_get_value(jack, 0) > 0;
+}
+
+static struct mixer_ctl *jack_ctl(struct mixer *mixer, const char *name)
+{
+	struct mixer_ctl *jack = mixer_get_ctl_by_name(mixer, name);
+	return jack && mixer_ctl_get_type(jack) == MIXER_CTL_TYPE_BOOL ? jack : NULL;
+}
+
+/* plugged: 1 the jack is in, 0 it is out, -1 no jack to tell (every switch on). */
+static void set_outputs(struct mixer *mixer, const struct jack_outputs *outputs, int plugged)
+{
+	for (int on = 0; on < 2; on++) {
+		for (size_t i = 0; i < outputs->count; i++) {
+			const struct jack_output *output = &outputs->outputs[i];
+			struct mixer_ctl *ctl = mixer_get_ctl_by_name(mixer, output->name);
+			int value = plugged < 0 || output->plugged == plugged;
+			if (ctl && value == on)
+				set_value(ctl, output->name, value);
+		}
+	}
+}
+
+static void set_jack_outputs(struct mixer *mixer, const struct jack_outputs *outputs)
+{
+	struct mixer_ctl *jack = jack_ctl(mixer, outputs->jack);
+	set_outputs(mixer, outputs, jack ? is_plugged(jack) : -1);
+}
+
 /*
  * The Steam Deck's acp5x card (#434), as its UCM profile sets it (AMD/acp5x: acp5x.conf BootSequence, HiFi.conf
  * verb, Speaker and Mic devices), in the profile's order. Each CS35L41 plays the slot its DSP takes: "PCM Source"
  * on ASP played ASPRX1, the left channel, on both amplifiers, and the right channel was lost. The DSP's inputs
- * come first, then the preload that loads its firmware (cirrus/cs35l41-dsp1-spk-prot-vlv1776). The NAU8821's
- * internal microphone needs "DMIC Enable", or the capture path never powers up and records silence. The profile
- * also writes "Digital Playback Volume" at 252 first, past the control's top (alsa-lib clamps it), and then at
- * 192: only the 192 is kept.
+ * come first, then the preload that loads its firmware (cirrus/cs35l41-dsp1-spk-prot-vlv1776). The profile also
+ * writes "Digital Playback Volume" at 252 first, past the control's top (alsa-lib clamps it), and then at 192: only
+ * the 192 is kept. The microphones follow the headset jack (ACP5X_JACK), after the sequence.
  */
 static const struct { const char *name; int value; const char *item; } ACP5X_SEQUENCE[] = {
 	{ "Left Analog PCM Volume", 17, NULL }, { "Right Analog PCM Volume", 17, NULL },
@@ -204,13 +257,28 @@ static const struct { const char *name; int value; const char *item; } ACP5X_SEQ
 	{ "Left DSP RX1 Source", 0, "ASPRX1" }, { "Right DSP RX1 Source", 0, "ASPRX2" },
 	{ "Left DSP RX2 Source", 0, "ASPRX1" }, { "Right DSP RX2 Source", 0, "ASPRX2" },
 	{ "Left DSP1 Preload Switch", 1, NULL }, { "Right DSP1 Preload Switch", 1, NULL },
-	{ "Int Mic Switch", 1, NULL }, { "DMIC Enable Switch", 1, NULL },
 };
 
 /* The NAU8821's ADC biquad filter of the HiFi verb ("BIQ Coefficients"), set after "ADC Phase Switch". */
 static const unsigned char ACP5X_BIQ[] = {
 	0x03, 0x5a, 0x00, 0x06, 0xfc, 0xac, 0x00, 0x00, 0xfe, 0x58,
 	0x00, 0x00, 0x03, 0x50, 0x00, 0x06, 0xfe, 0x58, 0x00, 0x08,
+};
+
+/*
+ * The internal microphone and the headset's record one at a time (the profile's Mic and Headset devices,
+ * ConflictingDevice, JackControl "Headset Mic Jack"). On the NAU8821 "DMIC Enable" switches the ADC's input to the
+ * DMIC, so with it on a headset plugged in still recorded the internal microphone. The machine driver's jack
+ * ("Headset Jack", snd_soc_card_jack_new_pins) has the "Headset Mic Jack" control, in only while a headset with a
+ * microphone is in; plain headphones leave the internal microphone on.
+ */
+static const struct jack_output ACP5X_MIC_OUTPUTS[] = {
+	{ "Int Mic Switch", 0 }, { "DMIC Enable Switch", 0 },
+	{ "Headset Mic Switch", 1 },
+};
+
+static const struct jack_outputs ACP5X_JACK = {
+	"Headset Mic Jack", ACP5X_MIC_OUTPUTS, sizeof ACP5X_MIC_OUTPUTS / sizeof *ACP5X_MIC_OUTPUTS,
 };
 
 static void set_item(struct mixer_ctl *ctl, const char *name, const char *item)
@@ -235,6 +303,7 @@ static void set_acp5x(struct mixer *mixer)
 		if (!strcmp(name, "ADC Phase Switch"))
 			set_bytes(mixer, "BIQ Coefficients", ACP5X_BIQ, sizeof ACP5X_BIQ);
 	}
+	set_jack_outputs(mixer, &ACP5X_JACK);
 }
 
 /*
@@ -380,7 +449,7 @@ static const struct { const char *name; int value; } RT5640_LEVELS[] = {
  * start with the DAC routes, the output mixers and the speaker and headphone switches off. alsa-ucm-conf
  * codecs/rt5645 EnableSeq, SpeakerEnableSeq and HeadphonesEnableSeq, Intel/chtrt5650/HiFi.conf (Mic1: the
  * internal DMIC through the ADC2 path). The speaker and the headphones are set after the table, from the
- * headphone jack (set_rt5645_outputs). The headset microphone (IN1) is not set here.
+ * headphone jack (RT5645_JACK). The headset microphone (IN1) is not set here.
  */
 static const struct { const char *name; int value; } RT5645_LEVELS[] = {
 	{ "DAC1 L Mux", 0 /* IF1 DAC */ }, { "DAC1 R Mux", 0 /* IF1 DAC */ },
@@ -406,11 +475,6 @@ static const struct { const char *name; int value; } RT5645_LEVELS[] = {
 	{ "Sto1 ADC MIXL ADC2 Switch", 1 }, { "Sto1 ADC MIXR ADC2 Switch", 1 },
 };
 
-static int has_ctl(struct mixer *mixer, const char *name)
-{
-	return mixer_get_ctl_by_name(mixer, name) != NULL;
-}
-
 static int has_sst(struct mixer *mixer)
 {
 	for (unsigned i = 0; i < mixer_get_num_ctls(mixer); i++) {
@@ -428,44 +492,18 @@ static int has_sst(struct mixer *mixer)
  * and the speaker went on playing with headphones in (#431). The switches of the output that goes off are
  * written first, as in the profile. With no "Headphone Jack" control both outputs stay on.
  */
-static const struct { const char *name; int headphones; } RT5645_OUTPUTS[] = {
+static const struct jack_output RT5645_OUTPUTS[] = {
 	{ "Ext Spk Switch", 0 }, { "Speaker Channel Switch", 0 },
 	{ "Headphone Switch", 1 }, { "Headphone Channel Switch", 1 },
+};
+
+static const struct jack_outputs RT5645_JACK = {
+	"Headphone Jack", RT5645_OUTPUTS, sizeof RT5645_OUTPUTS / sizeof *RT5645_OUTPUTS,
 };
 
 static int is_rt5645(struct mixer *mixer)
 {
 	return has_sst(mixer) && has_ctl(mixer, "DAC1 MIXL DAC1 Switch");
-}
-
-static struct mixer_ctl *headphone_jack(struct mixer *mixer)
-{
-	struct mixer_ctl *jack = mixer_get_ctl_by_name(mixer, "Headphone Jack");
-	return jack && mixer_ctl_get_type(jack) == MIXER_CTL_TYPE_BOOL ? jack : NULL;
-}
-
-/* headphones: 1 plugged in, 0 not, -1 no jack to tell (both outputs on). */
-static void set_rt5645_outputs(struct mixer *mixer, int headphones)
-{
-	for (int on = 0; on < 2; on++) {
-		for (size_t i = 0; i < sizeof RT5645_OUTPUTS / sizeof *RT5645_OUTPUTS; i++) {
-			struct mixer_ctl *ctl = mixer_get_ctl_by_name(mixer, RT5645_OUTPUTS[i].name);
-			int value = headphones < 0 || RT5645_OUTPUTS[i].headphones == headphones;
-			if (ctl && value == on)
-				set_value(ctl, RT5645_OUTPUTS[i].name, value);
-		}
-	}
-}
-
-static int is_plugged(struct mixer_ctl *jack)
-{
-	return mixer_ctl_get_value(jack, 0) > 0;
-}
-
-static void set_rt5645_jack(struct mixer *mixer)
-{
-	struct mixer_ctl *jack = headphone_jack(mixer);
-	set_rt5645_outputs(mixer, jack ? is_plugged(jack) : -1);
 }
 
 /*
@@ -509,7 +547,7 @@ static void set_sst(struct mixer *mixer)
 	if (rt5645 && is_card(mixer, "chtrt5650"))
 		set_bytes(mixer, "Speaker HWEQ", RT5650_SPEAKER_HWEQ, sizeof RT5650_SPEAKER_HWEQ);
 	if (rt5645)
-		set_rt5645_jack(mixer);
+		set_jack_outputs(mixer, &RT5645_JACK);
 }
 
 /*
@@ -716,44 +754,54 @@ static int is_controls_change(const struct ctl_event *event)
 }
 
 /*
- * The headphone jack of an RT5645 or RT5650 picks its speaker or its headphones (set_rt5645_outputs), read on the
- * same control events as the microphone jacks.
+ * A jack that switches outputs (struct jack_outputs), read on the same control events as the microphone jacks: the
+ * headphone jack of an RT5645 or RT5650 picks its speaker or its headphones, and the headset jack of a Steam Deck's
+ * acp5x picks the headset microphone or the internal one.
  */
-struct headphones {
+struct output_jack {
 	struct mixer *mixer;
+	const struct jack_outputs *outputs;
 	struct mixer_ctl *jack;
 	int plugged;	/* -1 until the jack was read */
 };
 
-static int find_headphones(struct mixer *mixer, struct headphones *headphones)
+static const struct jack_outputs *jack_outputs_of(struct mixer *mixer)
 {
-	*headphones = (struct headphones){ mixer, is_rt5645(mixer) ? headphone_jack(mixer) : NULL, -1 };
-	return headphones->jack != NULL;
+	if (is_rt5645(mixer))
+		return &RT5645_JACK;
+	return is_card(mixer, "acp5x") ? &ACP5X_JACK : NULL;
 }
 
-static void follow_headphones(struct headphones *headphones)
+static int find_output_jack(struct mixer *mixer, struct output_jack *output_jack)
+{
+	const struct jack_outputs *outputs = jack_outputs_of(mixer);
+	*output_jack = (struct output_jack){ mixer, outputs, outputs ? jack_ctl(mixer, outputs->jack) : NULL, -1 };
+	return output_jack->jack != NULL;
+}
+
+static void follow_output_jack(struct output_jack *output_jack)
 {
 	int plugged;
-	if (!headphones->jack)
+	if (!output_jack->jack)
 		return;
-	plugged = is_plugged(headphones->jack);
-	if (plugged == headphones->plugged)
+	plugged = is_plugged(output_jack->jack);
+	if (plugged == output_jack->plugged)
 		return;
-	headphones->plugged = plugged;
-	printf("Headphone Jack %s\n", plugged ? "in" : "out");
-	set_rt5645_outputs(headphones->mixer, plugged);
+	output_jack->plugged = plugged;
+	printf("%s %s\n", output_jack->outputs->jack, plugged ? "in" : "out");
+	set_outputs(output_jack->mixer, output_jack->outputs, plugged);
 }
 
 /* Looks for both kinds of jacks: false when the card has neither. */
-static int find_jacks(struct mixer *mixer, struct mic_jacks *jacks, struct headphones *headphones)
+static int find_jacks(struct mixer *mixer, struct mic_jacks *jacks, struct output_jack *output_jack)
 {
 	int mics = find_mic_jacks(mixer, jacks);
-	int phones = find_headphones(mixer, headphones);
-	return mics || phones;
+	int outputs = find_output_jack(mixer, output_jack);
+	return mics || outputs;
 }
 
 /* Follows the jacks until the card's controls change (true) or the card goes away (false). */
-static int wait_for_jacks(struct mixer *mixer, struct mic_jacks *jacks, struct headphones *headphones)
+static int wait_for_jacks(struct mixer *mixer, struct mic_jacks *jacks, struct output_jack *output_jack)
 {
 	struct ctl_event event;
 	while (mixer_wait_event(mixer, -1) > 0 && mixer_read_event(mixer, &event) == 0) {
@@ -761,7 +809,7 @@ static int wait_for_jacks(struct mixer *mixer, struct mic_jacks *jacks, struct h
 			return 1;
 		if (jacks->num_mics)
 			follow_jacks(jacks);
-		follow_headphones(headphones);
+		follow_output_jack(output_jack);
 	}
 	return 0;
 }
@@ -779,19 +827,19 @@ static int follow_card_jacks(unsigned card)
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	for (;;) {
 		struct mic_jacks jacks;
-		struct headphones headphones;
+		struct output_jack output_jack;
 		int changed;
 		struct mixer *mixer = mixer_open(card);
 		if (!mixer)
 			return 1;
-		if (mixer_subscribe_events(mixer, 1) < 0 || !find_jacks(mixer, &jacks, &headphones)) {
+		if (mixer_subscribe_events(mixer, 1) < 0 || !find_jacks(mixer, &jacks, &output_jack)) {
 			mixer_close(mixer);
 			return 0;
 		}
 		if (jacks.num_mics)
 			select_at_start(&jacks);
-		follow_headphones(&headphones);
-		changed = wait_for_jacks(mixer, &jacks, &headphones);
+		follow_output_jack(&output_jack);
+		changed = wait_for_jacks(mixer, &jacks, &output_jack);
 		if (changed)
 			wait_until_quiet(mixer);
 		mixer_close(mixer);
@@ -804,9 +852,10 @@ int main(int argc, char **argv)
 {
 	char name[64];
 	struct mixer *mixer;
+	unsigned card = argc > 1 ? (unsigned)atoi(argv[1]) : 0;
 	if (argc > 2 && !strcmp(argv[2], "jacks"))
-		return follow_card_jacks((unsigned)atoi(argv[1]));
-	mixer = mixer_open(argc > 1 ? (unsigned)atoi(argv[1]) : 0);
+		return follow_card_jacks(card);
+	mixer = mixer_open(card);
 	if (!mixer)
 		return fprintf(stderr, "pc-mixer: no mixer on card %s\n", argc > 1 ? argv[1] : "0"), 1;
 	if (argc > 2 && !strcmp(argv[2], "digital")) {
@@ -814,7 +863,7 @@ int main(int argc, char **argv)
 		mixer_close(mixer);
 		return 0;
 	}
-	hda_card = is_hda_card(argc > 1 ? (unsigned)atoi(argv[1]) : 0);
+	hda_card = is_hda_card(card);
 	for (size_t i = 0; i < sizeof OUTPUTS / sizeof *OUTPUTS; i++) {
 		snprintf(name, sizeof name, "%s Playback Switch", OUTPUTS[i]);
 		set_all(mixer, name, 0);
