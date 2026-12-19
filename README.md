@@ -2235,6 +2235,12 @@ power button set to shut down the PC turned itself off (#381). The kernel's ACPI
 50 ms later, and only when no 0x02 for the same button came in that moment; a real press sends 0x80 alone
 (`kernel/patches/0057-*`, the kernel log says "status notification sent with a wake notification, not a press:
 ignored").
+On the Steam Deck LCD (DMI Valve Jupiter) the EC reports the power button through the AT keyboard, and the ACPI
+Power Button (LNXPWRBN) reported the same press again about 40 ms after the release, so a short press slept the Deck
+and opened the camera, and a long press opened the power menu and slept at once (#434). On PCs listed in
+`dmi_keyboard_power_key` the ACPI power button sends no KEY_POWER; it still wakes the PC and turns the screen on
+after a resume (`kernel/patches/0066-*`, the kernel log says "the keyboard reports the power button: no KEY_POWER
+from ACPI"). The Steam Deck OLED (Galileo) is not listed until a log shows it has the same double report.
 Settings > System > Keyboard has **Show on-screen keyboard**, which opens it even with a physical keyboard connected
 (tablets with a detachable keyboard often report one that is not attached). On a tablet or detachable (SMBIOS chassis
 30 and 32) it starts on (`rootdir/pc-tablet.sh`).

@@ -1,0 +1,91 @@
+From: LineageOS for PCs (issue #434, Valve Steam Deck LCD)
+Subject: [PATCH] ACPI: button: no second power key press on the Steam Deck
+
+On the Steam Deck LCD (Valve Jupiter) one press of the power button is
+reported twice. The EC sends the press and the release through the AT
+keyboard (scancode 0xde, KEY_POWER, with the real hold time), and as the
+button is let go it also notifies the ACPI power button (LNXPWRBN), which
+reports a second KEY_POWER press about 40 ms after the keyboard's release:
+
+  event4 (AT Translated Set 2 keyboard) KEY_POWER DOWN   1581.442
+  event4 (AT Translated Set 2 keyboard) KEY_POWER UP     1581.636
+  event2 (Power Button, LNXPWRBN:00)    KEY_POWER DOWN+UP 1581.676
+
+Android takes them for two presses: a short press puts the Deck to sleep
+and opens the camera (power button double tap), a long press opens the
+power menu and then puts the Deck to sleep at once.
+
+On PCs in the new dmi_keyboard_power_key table the ACPI power buttons no
+longer report KEY_POWER and do not advertise it; the keyboard's KEY_POWER
+is the press. Nothing else changes: the button still is a wakeup source,
+still wakes the PC from S3 and s2idle, still reports KEY_WAKEUP after a
+resume (which turns the screen on) and still sends its netlink event.
+Only the Jupiter is listed: the Steam Deck OLED (Galileo) is not known to
+report its power button from both devices.
+
+---
+ drivers/acpi/button.c | 35 ++++++++++++++++++++++++++++++-----
+ 1 file changed, 30 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/acpi/button.c b/drivers/acpi/button.c
+--- a/drivers/acpi/button.c
++++ b/drivers/acpi/button.c
+@@ -150,6 +150,25 @@ static const struct dmi_system_id dmi_lid_quirks[] = {
+ 	{}
+ };
+ 
++/*
++ * PCs whose power button press the keyboard controller already reports as KEY_POWER: the ACPI
++ * power button reports the same press again, so one press is seen as two. Their ACPI power button
++ * reports no KEY_POWER; it still wakes the PC and reports KEY_WAKEUP after a resume.
++ */
++static const struct dmi_system_id dmi_keyboard_power_key[] = {
++	{
++		/*
++		 * Steam Deck LCD: the EC sends the press and the release through the AT keyboard
++		 * (scancode 0xde), then a 0x80 notification of LNXPWRBN as the button is let go.
++		 */
++		.matches = {
++			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Valve"),
++			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Jupiter"),
++		},
++	},
++	{}
++};
++
+ static int acpi_button_probe(struct platform_device *pdev);
+ static void acpi_button_remove(struct platform_device *pdev);
+ 
+@@ -496,10 +515,13 @@ static void acpi_button_press_work(struct work_struct *work)
+ 
+ 	keycode = test_bit(KEY_SLEEP, input->keybit) ? KEY_SLEEP : KEY_POWER;
+ 
+-	input_report_key(input, keycode, 1);
+-	input_sync(input);
+-	input_report_key(input, keycode, 0);
+-	input_sync(input);
++	/* No KEY_POWER on a PC whose keyboard reports the press (dmi_keyboard_power_key). */
++	if (test_bit(keycode, input->keybit)) {
++		input_report_key(input, keycode, 1);
++		input_sync(input);
++		input_report_key(input, keycode, 0);
++		input_sync(input);
++	}
+ 
+ 	acpi_bus_generate_netlink_event(button->class, dev_name(&button->adev->dev),
+ 					ACPI_BUTTON_NOTIFY_STATUS, ++button->pushed);
+@@ -904,7 +926,10 @@ static int acpi_button_probe(struct platform_device *pdev)
+ 		button->class = ACPI_BUTTON_CLASS_POWER;
+ 
+ 		input->name = ACPI_BUTTON_DEVICE_NAME_POWER;
+-		input_set_capability(input, EV_KEY, KEY_POWER);
++		if (dmi_check_system(dmi_keyboard_power_key))
++			dev_info(dev, "the keyboard reports the power button: no KEY_POWER from ACPI\n");
++		else
++			input_set_capability(input, EV_KEY, KEY_POWER);
+ 		input_set_capability(input, EV_KEY, KEY_WAKEUP);
+ #ifdef CONFIG_PM_SLEEP
+ 		error = devm_delayed_work_autocancel(dev, &button->wake_work,
+-- 
+2.50.0
+
