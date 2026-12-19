@@ -739,8 +739,8 @@ using its patch sets for the kernel's version (`patches/7.2`): the IPTS and ITHC
 devices, buttons, Type Cover, shutdown and GPE quirks, Surface 3 and Surface Laptop 4 AMD fixes, and
 ath10k's board file options. They only act on Surface hardware, and `kernel/pc.config` builds the drivers
 they add as modules. Two sets are left out: `secureboot` (its NX revert changes nothing with
-`CONFIG_EFI_DXE_MEM_ATTRIBUTES`, and Android does not hibernate) and `cameras` (there is no camera HAL
-for IPU3, and it changes ACPI device enumeration on every PC).
+`CONFIG_EFI_DXE_MEM_ATTRIBUTES`, and Android does not hibernate) and `cameras` (it changes ACPI device
+enumeration on every PC).
 
 The volume buttons of the Intel HID 5-button array (Surface Go and Pro, other tablets) repeat while held:
 `kernel/patches/0009` reports the release the firmware sends instead of a whole key stroke on the press,
@@ -1378,6 +1378,11 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   flips on. Software ISP tuning: `camera/libcamera/ipa/softisp`. `libcamera-cam` (libcamera's `cam`) is in
   `/vendor/bin` for tests from a root shell with `stop vendor.camera.provider`. Building it needs python3 with
   jinja2, ply and yaml, and openssl, on the build machine.
+- **Cameras behind an Intel IPU3** (Surface Go 1 to 3 and other Skylake to Amber Lake PCs, #426; not tested yet): the
+  same libcamera build has the `ipu3` pipeline handler (CIO2 receiver and ImgU ISP, with the ImgU firmware
+  `intel/ipu3-fw.bin`) and its IPA, which has no tuning for these sensors and takes `ipa/ipu3/uncalibrated.yaml`.
+  The ImgU gives NV12 itself, so no software ISP. `camera/libcamera/configuration.yaml` lists `ipu3` in
+  `pipelines_match_list`.
 - **FaceTime HD camera (MacBooks)**: the Broadcom 1570 PCIe camera (`14e4:1570`) of 2012 to 2017 MacBooks has no USB
   or UVC side, so it needs [patjak's `facetimehd`](https://github.com/patjak/facetimehd) (GPL-2.0, our fork [mateusseiboth/facetimehd](https://github.com/mateusseiboth/facetimehd)), built out of tree
   by `kernel/build_facetimehd.sh` (the commit is pinned in the script; it compiles unchanged against 7.2) and

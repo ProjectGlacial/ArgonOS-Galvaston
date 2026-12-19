@@ -69,15 +69,18 @@ BOARD_MESA3D_MESON_ARGS := \
     -Dallow-kcmp=enabled
 
 # Cameras behind an Intel IPU6 (Surface Pro 9: OV5693, OV13858, VD55G0): upstream libcamera (external/libcamera-upstream,
-# v0.8.0) with its simple pipeline, software ISP and Android camera HAL, built by aospext. Our changes are the patches
-# in camera/libcamera/patches, applied to aospext's copy of the source. Left out while the project is not synced.
+# v0.8.0) with its simple pipeline, software ISP and Android camera HAL, built by aospext. Cameras behind an Intel IPU3
+# (Surface Go 1 to 3 and other Skylake to Amber Lake PCs: CIO2 receiver and ImgU ISP, #426) go through its ipu3
+# pipeline and IPA: the simple pipeline does not know the CIO2. USB webcams use the external camera HAL, not libcamera.
+# Our changes are the patches in camera/libcamera/patches, applied to aospext's copy of the source. Left out while the
+# project is not synced.
 # Host tools: python3 with jinja2, ply and yaml (code generators), openssl (signs the IPA module).
 ifneq ($(wildcard external/libcamera-upstream/meson.build),)
 BOARD_BUILD_AOSPEXT_LIBCAMERA := true
 BOARD_LIBCAMERA_SRC_DIR := external/libcamera-upstream
 BOARD_LIBCAMERA_PATCHES_DIRS := device/pc/pc_x86_64/camera/libcamera/patches
-BOARD_LIBCAMERA_PIPELINES := simple
-BOARD_LIBCAMERA_IPAS := softisp
+BOARD_LIBCAMERA_PIPELINES := simple ipu3
+BOARD_LIBCAMERA_IPAS := softisp ipu3
 BOARD_LIBCAMERA_SHARED_LIBRARIES := libc libc++ libdl liblog libcutils libutils libhardware libui libcamera_metadata \
     libexif libjpeg libyuv libevent libcrypto
 BOARD_LIBCAMERA_STATIC_LIBRARIES := libyaml
@@ -101,8 +104,9 @@ BOARD_LIBCAMERA_EXTRA_MESON_ARGS := \
     -Dcam-output-sdl2=disabled \
     -Dapps-output-dng=disabled \
     -Drpi-awb-nn=disabled
-# The HAL and the IPA link to the sonames (libcamera.so.0.8). The IPA module and its signature go in as they are
-# (libetc): stripping the module would break the signature, and libcamera would then run it in a separate process.
+# The HAL and the IPAs link to the sonames (libcamera.so.0.8). The IPA modules and their signatures go in as they are
+# (libetc): stripping a module would break its signature, and libcamera would then run it in a separate process
+# (<name>_ipa_proxy).
 BOARD_LIBCAMERA_TARGETS := \
     lib:libcamera.so::libcamera:.so.0.8 \
     lib:libcamera-base.so::libcamera-base:.so.0.8 \
@@ -111,7 +115,10 @@ BOARD_LIBCAMERA_EXTRA_TARGETS := \
     lib:libcamera-hal.so:hw:camera.libcamera: \
     libetc:libcamera/ipa/ipa_softisp.so:libcamera/ipa:ipa_softisp.so: \
     libetc:libcamera/ipa/ipa_softisp.so.sign:libcamera/ipa:ipa_softisp.so.sign: \
-    bin:libcamera/softisp_ipa_proxy:libcamera:softisp_ipa_proxy:
+    bin:libcamera/softisp_ipa_proxy:libcamera:softisp_ipa_proxy: \
+    libetc:libcamera/ipa/ipa_ipu3.so:libcamera/ipa:ipa_ipu3.so: \
+    libetc:libcamera/ipa/ipa_ipu3.so.sign:libcamera/ipa:ipa_ipu3.so.sign: \
+    bin:libcamera/ipu3_ipa_proxy:libcamera:ipu3_ipa_proxy:
 endif
 
 BOARD_VENDOR_SEPOLICY_DIRS += device/pc/pc_x86_64/sepolicy/vendor

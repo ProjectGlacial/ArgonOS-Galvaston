@@ -5,9 +5,11 @@
 ---
 version: 1
 configuration:
-  # Only the simple pipeline handler is built.
+  # The pipeline handlers that are built; libcamera tries no other. ipu3: the CIO2 and ImgU of the Surface Go and
+  # other Skylake to Amber Lake PCs (#426).
   pipelines_match_list:
     - simple
+    - ipu3
   pipelines:
     simple:
       supported_devices:

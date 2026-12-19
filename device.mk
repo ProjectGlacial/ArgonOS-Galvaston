@@ -428,8 +428,9 @@ PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/camera/media_profiles_V1_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml \
     frameworks/native/data/etc/android.hardware.camera.external.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.external.xml
 
-# Cameras behind an Intel IPU6 (#130): libcamera's camera HAL (BoardConfig.mk builds it with aospext) behind LineageOS'
-# AIDL provider for camera HAL modules (ICameraProvider/internal/0), which loads camera.<ro.hardware.camera>.so.
+# Cameras behind an Intel IPU6 (#130) or IPU3 (#426): libcamera's camera HAL (BoardConfig.mk builds it with aospext)
+# behind LineageOS' AIDL provider for camera HAL modules (ICameraProvider/internal/0), which loads
+# camera.<ro.hardware.camera>.so. The IPU3's IPA has no tuning for our sensors and takes uncalibrated.yaml.
 # libcamera-cam is libcamera's cam tool, for testing from a root shell with the provider stopped.
 ifneq ($(wildcard external/libcamera-upstream/meson.build),)
 PRODUCT_PACKAGES += \
@@ -440,13 +441,17 @@ PRODUCT_PACKAGES += \
     libcamera-cam \
     ipa_softisp.so \
     ipa_softisp.so.sign \
-    softisp_ipa_proxy
+    softisp_ipa_proxy \
+    ipa_ipu3.so \
+    ipa_ipu3.so.sign \
+    ipu3_ipa_proxy
 PRODUCT_VENDOR_PROPERTIES += ro.hardware.camera=libcamera
 PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/camera/libcamera/configuration.yaml:$(TARGET_COPY_OUT_VENDOR)/etc/libcamera/configuration.yaml \
     device/pc/pc_x86_64/camera/libcamera/ipa/softisp/ov5693.yaml:$(TARGET_COPY_OUT_VENDOR)/etc/libcamera/ipa/softisp/ov5693.yaml \
     device/pc/pc_x86_64/camera/libcamera/ipa/softisp/ov13858.yaml:$(TARGET_COPY_OUT_VENDOR)/etc/libcamera/ipa/softisp/ov13858.yaml \
-    external/libcamera-upstream/src/ipa/softisp/data/uncalibrated.yaml:$(TARGET_COPY_OUT_VENDOR)/etc/libcamera/ipa/softisp/uncalibrated.yaml
+    external/libcamera-upstream/src/ipa/softisp/data/uncalibrated.yaml:$(TARGET_COPY_OUT_VENDOR)/etc/libcamera/ipa/softisp/uncalibrated.yaml \
+    external/libcamera-upstream/src/ipa/ipu3/data/uncalibrated.yaml:$(TARGET_COPY_OUT_VENDOR)/etc/libcamera/ipa/ipu3/uncalibrated.yaml
 endif
 
 # Installer, run from the live ISO: the PcInstaller app and its root service (packages/apps/PcInstaller).
