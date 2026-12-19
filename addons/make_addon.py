@@ -198,6 +198,7 @@ GOOGLE_APPS_MARK = "system/product/etc/pc-addons/google-apps/addon.json"
 GOOGLE_APPS_DESCRIPTION = {
     "en": "Google Play services, the Play Store, Chrome and the other Google apps of the Google apps edition. Replaces microG and includes the Chrome add-on. Restart to finish.",
     "pt": "Serviços do Google Play, a Play Store, o Chrome e os outros apps do Google da edição com os apps do Google. Substitui o microG e inclui o add-on do Chrome. Reinicie para concluir.",
+    "zh": "Google 应用版包含的 Google Play 服务、Play 商店、Chrome 及其他 Google 应用。将替换 microG 并包含 Chrome 附加组件。重启后完成安装。",
 }
 
 
