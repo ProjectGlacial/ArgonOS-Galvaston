@@ -2668,8 +2668,8 @@ add-on's updates, OTAs and a restart. The add-on alone is refused on an install 
 edition; it goes in there only with the microG OTA. `--build` (the system's `ro.system.build.date.utc`) goes into
 `addon.json`: an OTA takes along only the add-on made for its own build.
 
-**Google apps right from the installer.** The installer's install screen has **Include Google apps** (live installs,
-off by default). With it on, the new install gets the `google-apps` add-on in its `addons/` before its first start,
+**Google apps right from the installer.** The installer's install screen has **Include Google apps** (live installs;
+on by default only when the stick has the add-on, below). With it on, the new install gets the `google-apps` add-on in its `addons/` before its first start,
 the same file System updates writes, so the first start has the Play Store and the Google apps and every OTA keeps
 them. The installer takes the add-on made for the live ISO's build only: from the stick when `lineage-pc-addons/` has
 it (below), else downloaded from the online list (needs the internet in the live session; without it the screen says
