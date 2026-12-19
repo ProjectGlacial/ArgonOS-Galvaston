@@ -1091,6 +1091,18 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
 - **Built-in keyboard**: `keyboard/Vendor_0001_Product_0001.idc` (the i8042 AT keyboard of laptops) sets
   `keyboard.orientationAware = 0`: InputReader turns the arrow keys of a built-in keyboard with the display rotation,
   which sent them the wrong way on a portrait-native panel such as the Chuwi MiniBook X (#142).
+- **Laptop keys of the AT keyboard**: the extra keys of a laptop (brightness, microphone mute, display switch) are codes
+  each maker picks, and atkbd reports them as "Unknown key pressed" (an HP ZBook Studio G5's Fn brightness keys did
+  nothing). `keyboard/pc-keymap` (run by `rootdir/pc-drivers.sh` at post-fs, before the framework opens the keyboard)
+  names them as udev does on Linux: it reads systemd's keyboard hwdb (`keyboard/60-keyboard.hwdb`, systemd v262.1,
+  unchanged, LGPL-2.1-or-later, see `keyboard/NOTICE.md`; installed as `/vendor/etc/hwdb/60-keyboard.hwdb`), takes the
+  records whose `evdev:input:`, `evdev:atkbd:dmi:...` or `evdev:name:...:dmi:...` match lines fit the keyboard and
+  `/sys/class/dmi/id/modalias` (udev's lookups and order; a later line wins), and sets each `KEYBOARD_KEY_<code>=<key>`
+  with `EVIOCSKEYCODE` (`!<key>` also goes on atkbd's `force_release`). Android's `Generic.kl` already maps the keys it
+  gives: `KEY_BRIGHTNESSDOWN`/`UP` (224/225) to the brightness keys and `KEY_MICMUTE` (248) to `MUTE`, the microphone
+  mute. `KEY_SWITCHVIDEOMODE` (227) has no Android key and is dropped. Only the AT keyboard (atkbd) is mapped, once at
+  boot; USB and other HID keyboards (hwdb `evdev:input:b0003...` records, HID usage codes) could use the same tool
+  later. `logcat -s pc-keymap` lists what was set. To update the hwdb, copy a newer systemd release's file unchanged.
 - **Webcam orientation**: the external camera HAL reports sensor orientation 0. On a portrait-native panel
   (Chuwi MiniBook X, #142) the image came out turned 90°, so `rootdir/pc-camera.sh` (init.pc.rc, post-fs, DMI match)
   binds `camera/external_camera_config_portrait_panel.xml` (`Orientation degree="90"`) over
@@ -2505,6 +2517,7 @@ Not started, in rough order:
 | `kernel/build_facetimehd.sh` | clones patjak's `facetimehd` at a pinned commit, builds it against the kernel and installs it, signed, with the in-tree modules |
 | `kernel/build_vd55g0.sh` | clones ST's `vd55g0` driver (the Surface Pro 9 IR camera) from our fork at a pinned commit, builds it against the kernel and installs it, signed, with the in-tree modules |
 | `audio/`, `wifi/`, `camera/` | HAL configuration; `wifi/pc-radios.sh` turns Wi-Fi back on when a laptop's Wi-Fi key lifts the radio's hardware block (Android does not follow rfkill) |
+| `keyboard/` | the AT keyboard's IDC, and `pc-keymap`, which names a laptop's extra keys from systemd's keyboard hwdb (`60-keyboard.hwdb`, LGPL-2.1-or-later, `NOTICE.md`) |
 | `sepolicy/` | vendor policy, and system_ext policy in `sepolicy/public` and `sepolicy/private` (SELinux is permissive while it is completed) |
 
 Tests: `python3 -m unittest` in `kernel/`, `initrd/`, `iso/`, `secureboot/`, `vulkan/`, `terminal/`, `bootlog/`, `touch/`, `rootdir/` and `addons/`, and `test_local_manifest.py` at the root; `secureboot/sb_boot_test.py` boots an ISO in QEMU.

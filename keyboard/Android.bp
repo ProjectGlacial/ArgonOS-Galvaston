@@ -1,0 +1,26 @@
+// pc-keymap: names for the laptop keys the AT keyboard sends as unknown codes, from systemd's keyboard hwdb
+// (pc-drivers.sh, at boot).
+cc_binary {
+    name: "pc-keymap",
+    vendor: true,
+    srcs: ["pc-keymap.c"],
+    shared_libs: ["liblog"],
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+    required: ["pc-keyboard-hwdb"],
+}
+
+// systemd's keyboard hwdb, unchanged (NOTICE.md).
+license {
+    name: "device_pc_keyboard_hwdb_license",
+    license_kinds: ["SPDX-license-identifier-LGPL-2.1-or-later"],
+    license_text: ["LGPL-2.1.txt"],
+}
+
+prebuilt_etc {
+    name: "pc-keyboard-hwdb",
+    vendor: true,
+    src: "60-keyboard.hwdb",
+    filename: "60-keyboard.hwdb",
+    sub_dir: "hwdb",
+    licenses: ["device_pc_keyboard_hwdb_license"],
+}

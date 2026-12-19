@@ -124,6 +124,9 @@ done
 for proto in /sys/bus/serio/devices/serio*/protocol; do
     [ "$(cat "$proto" 2>/dev/null)" = VirtualPS/2 ] && echo -n imps > "$proto"
 done
+# Laptop keys the AT keyboard sends as codes the kernel does not know (an HP's Fn brightness and microphone mute
+# keys): the keys systemd's keyboard hwdb names for this machine, as udev does on Linux (keyboard/pc-keymap.c).
+/vendor/bin/pc-keymap
 # Hard disks on the BFQ scheduler, as Fedora does. With the kernel's default one, an OptiPlex 390 with
 # Android on a hard disk waited up to 2 s for each small write while apps set up in the background,
 # a binder call waited 22 s and apps stopped responding (#229). BFQ serves the app on screen first.
