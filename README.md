@@ -1585,7 +1585,7 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
 
 ### Tested devices
 
-What people reported on real PCs up to 2026-12-18, with releases up to 20261218-0710. The newest report of
+What people reported on real PCs up to 2026-12-19, with releases up to 20261218-1727. The newest report of
 each device counts.
 
 ✅ works, confirmed on that device | ⚠️ works in part, see the notes | 🔧 a fix was made, not confirmed on that
@@ -1639,7 +1639,7 @@ device yet (it may only be in the next ISO) | ❌ does not work | n/a the PC has
 | ASUS X550CC (i3-3217U, HD 4000 + GT 720M), needs `nouveau.modeset=0` | ⚠️ | ✅ | · | ✅ | ✅ | ⚠️ | · | ❌ | · | ✅ | · | ✅ | · | · | [#371](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/371), [#372](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/372), [#373](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/373), [#389](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/389) |
 | ASUS X454Y (AMD A8-7410, Radeon R5) | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | · | ✅ | ✅ | ✅ | · | · | [#279](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/279) |
 | ASUS Transformer T100TA (Bay Trail, 32-bit UEFI) | ✅ | · | · | · | · | ✅ | ✅ | ❌ | · | · | · | · | · | · | [#350](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/350) |
-| ASUS Transformer T100HAN (Cherry Trail Atom) | ⚠️ | · | · | · | · | · | · | · | · | · | · | · | · | · | [#422](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/422) |
+| ASUS Transformer T100HAN (Cherry Trail Atom) | 🔧 | · | · | · | · | · | · | · | · | · | · | · | · | · | [#422](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/422) |
 | ASUS ROG Flow Z13 2025 (Ryzen AI Max+ 395) | · | · | · | · | · | · | · | · | · | ⚠️ | · | ⚠️ | ⚠️ | · | [#230](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/230), [#351](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/351) |
 | Chuwi UBook Pro (Celeron N4100) | ✅ | ✅ | · | · | ✅ | · | · | · | · | ⚠️ | · | · | · | · | [#38](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/38) |
 | Chuwi MiniBook X (Intel N150) | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | ✅ | · | · | · | [#142](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/142) |
@@ -1652,7 +1652,7 @@ device yet (it may only be in the next ISO) | ❌ does not work | n/a the PC has
 | Lenovo Chromebook 500e Gen 3 (Boten) | ✅ | · | · | · | · | ✅ | ✅ | · | · | · | · | · | · | · | [#197](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/197) |
 | Lenovo ThinkPad (i7-5500U, Radeon R7 M260) | · | ✅ | · | · | · | · | · | · | · | · | · | ✅ | · | · | [#366](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/366) |
 | Lenovo Legion Go 2 | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | · | ✅ | · | · | · | · | · | [#236](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/236) |
-| Lenovo Legion R7000PA 2021 (Ryzen 7 5800H, Radeon RX 6600M) | ✅ | · | 🔧 | · | · | · | · | · | · | · | · | · | · | · | [#398](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/398) |
+| Lenovo Legion R7000PA 2021 (Ryzen 7 5800H, Radeon RX 6600M) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | · | · | · | [#398](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/398) |
 | Laptops with an Intel Celeron N4020 and an Intel N95 | ✅ | ✅ | · | · | · | · | · | · | · | · | · | · | · | · | [#95](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/95) |
 | Desktop, i7-7700K + Radeon RX 5500 XT | ✅ | ✅ | · | · | · | · | · | · | · | · | · | · | · | · | [#11](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/11) |
 | Desktop, Gigabyte A520M K V2 (Ryzen 5 5600G, Radeon Vega, ALC897, RTL8111), two monitors | ✅ | ✅ | ✅ | n/a | n/a | ✅ | ✅ | n/a | n/a | ✅ | n/a | ⚠️ | n/a | · | · |
@@ -1824,7 +1824,7 @@ Notes:
 - **ASUS X454Y**: on 20261210-2110: Wi-Fi, Bluetooth, YouTube, the keyboard and touchpad, suspend and Linux containers work; the speakers play nothing
   but the headphone jack does; the microphone and the webcam pass Diagnostics but not the Camera app or Chromium ([#279](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/279)).
 - **ASUS Transformer T100TA**: speakers and microphone work after the RT5640 fix; the camera is not detected ([#350](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/350)).
-- **ASUS Transformer T100HAN**: the whole tablet freezes at random, before and during the live system. The logs match a known problem of Cherry Trail Atoms with the deepest CPU sleep states; `intel_idle.max_cstate=1` is the test asked for ([#422](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/422), open).
+- **ASUS Transformer T100HAN**: the whole tablet freezes at random, before and during the live system. The logs match a known problem of Cherry Trail Atoms with the deepest CPU sleep states, and it runs stable with `intel_idle.max_cstate=1`. The kernel turns the C-states deeper than C1 off on this model by default from the release after 20261218-1727 ([#422](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/422)).
 - **ASUS ROG Flow Z13 2025**: the battery drained fast asleep on 20261208 (#230); after the fix, on 20261215-1639, the lid sometimes no longer sleeps
   after a while of use, and the three finger swipe up is inconsistent ([#351](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/351), open; that report does not name the model).
 - **Chuwi Hi12**: the sound works after an update ([#328](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/328)).
@@ -1836,7 +1836,7 @@ Notes:
 - **Lenovo 81DC**: boots to the desktop on the latest build ([#192](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/192)). **Lenovo Chromebook 500e Gen 3**: the built-in microphone works ([#197](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/197)).
 - **Lenovo ThinkPad (i7-5500U, R7 M260)**: the screen glitch is gone after an update and it wakes from sleep; Chrome still crashes ([#366](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/366), open).
 - **Lenovo Legion Go 2**: touch, sound, Wi-Fi, video and heavy games work; the controller works after the keylayout fix ([#236](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/236)).
-- **Lenovo Legion R7000PA 2021**: Chrome and games drawn by the Radeon RX 6600M came out as scrambled blocks, because the Radeon in the CPU drives the screen; apps now draw on the GPU that drives the screen, in 20261218-0710, not confirmed ([#398](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/398), open).
+- **Lenovo Legion R7000PA 2021**: Chrome and games drawn by the Radeon RX 6600M came out as scrambled blocks, because the Radeon in the CPU drives the screen; apps now draw on the GPU that drives the screen since 20261218-0710. On that version the display, video, Wi-Fi, Bluetooth, sound, microphone, camera, touchpad and keyboard with its Fn keys and number pad work ([#398](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/398)).
 - **Huawei MateBook E 2023**: the system boots, but the internal OLED panel stays dark ([#379](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/379), open).
 - **Mobile Demand rugged laptop**: Wi-Fi and Bluetooth work; sound and microphone work on 20261214-1847; the detachable keyboard still drops now and then;
   the touchscreen works but its position was off because the panel is mounted sideways (fix in 20261215-1639, not confirmed) ([#294](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/294), open).
