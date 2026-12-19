@@ -350,7 +350,8 @@ gap or the MBR gap), and keeps GRUB's modules and menu in `pc-grub/` on the inst
 lists every install on the computer plus the other systems it finds (Windows, other Linux).
 
 Kernel command line: `pc.src=<folder>` (default `lineage`), `pc.live=1` (data in RAM),
-`pc.persist=1` with `pc.live=1` (data in `LineageOS/userdata.img` on the stick, see below),
+`pc.persist=1` with `pc.live=1` (data in `LineageOS/userdata.img` on the stick, see below), `pc.addons=0` with
+`pc.live=1` (leave out the add-on zips of `lineage-pc-addons/`, see "Google apps in the live session"),
 `pc.previous=1` (boot the previous system), `pc.apex_reset=1` (remove the decompressed APEXes once), `pc.id=<id>` (only a folder holding `install-<id>.id`; the
 live ISO uses `pc.id=live`, so a USB stick and an installed system never boot each other; a live boot also
 requires the folder's `kernel` to be the running one, read from the bzImage's version text, so an older live ISO kept on an
@@ -2666,6 +2667,36 @@ updates app read that folder first and tell the edition `microg`, so the install
 add-on's updates, OTAs and a restart. The add-on alone is refused on an install that already is the Google apps
 edition; it goes in there only with the microG OTA. `--build` (the system's `ro.system.build.date.utc`) goes into
 `addon.json`: an OTA takes along only the add-on made for its own build.
+
+**Google apps right from the installer.** The installer's install screen has **Include Google apps** (live installs,
+off by default). With it on, the new install gets the `google-apps` add-on in its `addons/` before its first start,
+the same file System updates writes, so the first start has the Play Store and the Google apps and every OTA keeps
+them. The installer takes the add-on made for the live ISO's build only: from the stick when `lineage-pc-addons/` has
+it (below), else downloaded from the online list (needs the internet in the live session; without it the screen says
+so and the install can go on without them). PcInstaller README, "Include Google apps".
+
+**Google apps in the live session.** Put the add-on zip, as downloaded (`google-apps-<version>-<stamp>.zip`, do not
+unpack it), in a folder `lineage-pc-addons` at the root of the stick:
+
+- **Ventoy:** the exFAT partition that holds the ISO file, next to the ISO.
+- **Rufus in ISO mode** (or any stick where the ISO's files were copied to a FAT32 or exFAT partition): the root of
+  that partition, next to the `lineage` folder.
+- **A stick written with dd, Etcher or Rufus in DD mode** (read-only ISO 9660): a second USB stick, FAT32 or exFAT,
+  plugged in before power-on, with the `lineage-pc-addons` folder at its root.
+
+Every live boot then has Google Play services, the Play Store and the Google apps: pc-init finds the zips (name order,
+up to 8 layers), reads `addon.img` and `addon.json` (stored, as `make_addon.py` writes them) and mounts each image
+read-only straight from its bytes in the zip (a loop device with `lo_offset`/`lo_sizelimit`, through the page cache),
+laid over the live system with overlayfs like an install's `addons/`. Nothing is written to the stick. A zip whose
+`addon.json` names another `build` than the live system's `ro.system.build.date.utc` is left out (`pc-init: ... left
+out: made for build ...` in the boot log), so the zip must be the one released with that ISO; one that names no build
+goes in. `pc.addons=0` on the kernel line (GRUB, `e`) boots without them. The live user data is RAM, so every live boot
+is a first start: Android scans and optimizes the Google apps each time (a slower first minute) and Google Play
+services gets a new device ID each boot. That device ID is not registered with Google, which leaves about a day of
+use before the Play Store may ask for certification: enough to test; registering it
+(https://www.google.com/android/uncertified) only lasts with the persistent live USB below. The installer copies the
+same zip into a new install when the switch is on. With the add-on `/` is an overlay without a device, so pc-installd
+finds the live system through the loop device of `<folder>/system.img` (`loop/backing_file`), and pc-disksd the same way.
 
 A change of the layers is an upgrade for PackageManager, as an OTA is (#409): pc-init sets `ro.oem.build.fingerprint`
 (no partition here sets it, and PackageManager digests it with the other partitions' fingerprints) to
