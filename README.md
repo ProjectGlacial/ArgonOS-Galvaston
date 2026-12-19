@@ -817,7 +817,7 @@ because `HdmiAudioJackObserver` connects displays with the PCM as their address.
 A desktop codec with a front and a rear microphone jack and a line in (a Realtek ALC897, #342) records through one
 converter, and its `Input Source` enum (`Rear Mic`, `Front Mic`, `Line`) picks the jack. The kernel switches that
 source by itself only when every input is a microphone (hda_generic's auto-mic, which a line in turns off), so it stayed
-on `Rear Mic` and a microphone in the front jack recorded silence. `pc-audio.sh` now runs `pc-mixer 0 mic`, which
+on `Rear Mic` and a microphone in the front jack recorded silence. `pc-audio.sh` now runs `pc-mixer 0 jacks`, which
 follows the `<item> Jack` control of each microphone item of an `Input Source` or `Capture Source` enum on the card's
 control events: the source becomes the microphone plugged in, the one plugged in last when both are (the front one
 when both are in at boot), the other one still in when the one in use is pulled, and the source it found at the start
