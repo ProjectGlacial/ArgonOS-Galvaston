@@ -13,6 +13,7 @@ needs qemu-system-x86_64 with KVM and edk2-ovmf (OVMF_CODE.secboot.fd, OVMF_VARS
 Microsoft's keys; the OVMF_CODE and OVMF_VARS variables point elsewhere).
 """
 import argparse
+import ast
 import shutil
 import subprocess
 import sys
@@ -22,8 +23,9 @@ from pathlib import Path
 from qemu_driver import OVMF_VARS, Machine
 from secureboot import ENROLL_NAME
 
-# GRUB's menu (build_iso.py): LineageOS, persistent, safe graphics, NVIDIA, MacBook Intel GPU, the serial
-# console debug entry (the sixth), adb debug, then the help entry.
+# GRUB's menu is build_iso.py's BOOT_ENTRIES, then the help entry; the serial console debug entry is second to last.
+# UEFI picks it by its title, so a new entry in the menu does not move the test to another one.
+DEBUG_TITLE = 'LineageOS (debug: serial console, kernel log)'
 # SeaBIOS and GRUB for BIOS draw on the screen only, so the test cannot see the menu: it presses Down until
 # GRUB must be up (the menu stops at the last entry), then Up once.
 BIOS_MENU_WAIT = 12
@@ -55,9 +57,18 @@ def enroll_key(iso, vars_file, work):
     return 'MokManager enrolled the key from the stick'
 
 
+def boot_entry_titles():
+    """The titles of build_iso.py's BOOT_ENTRIES, in menu order, read without importing it."""
+    tree = ast.parse((Path(__file__).resolve().parent.parent / 'iso/build_iso.py').read_text())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, 'id', '') == 'BOOT_ENTRIES' for t in node.targets):
+            return [e.elts[0].value for e in node.value.elts]
+    raise RuntimeError('no BOOT_ENTRIES in iso/build_iso.py')
+
+
 def choose_debug_entry_uefi(m):
     m.wait_for(r'LineageOS \(debug', 90)
-    m.keys(*['down'] * 5, 'ret')
+    m.keys(*['down'] * boot_entry_titles().index(DEBUG_TITLE), 'ret')
 
 
 def choose_debug_entry_bios(m):

@@ -33,10 +33,13 @@ fail() { echo "build_kernelsu: $*" >&2; exit 1; }
 
 [[ -f $FORK/kernel/Kbuild ]] || fail "no $FORK: sync external/kernelsu (local_manifest.xml) or set KSU_FORK"
 [[ -f $OUT/Module.symvers ]] || fail "no kernel build in $OUT: run build_kernel.sh first"
-# The module's version is 30000 + the number of commits; the manager refuses a kernel below 32513, and Kbuild would
-# try to fetch the missing history itself.
-[[ $(git -C "$FORK" rev-parse --is-shallow-repository) == false ]] ||
-    fail "$FORK is a shallow clone: run git -C $FORK fetch --unshallow"
+# The module's version is 30000 + the number of commits; the manager refuses a kernel below 32513. repo sync clones it
+# shallow (this tree's depth=1), so the history is fetched here, from the remote repo cloned it from.
+if [[ $(git -C "$FORK" rev-parse --is-shallow-repository) == true ]]; then
+    git -C "$FORK" fetch -q --unshallow "$(git -C "$FORK" remote | head -1)" || fail "$FORK is shallow and its history does not come"
+fi
+COMMITS=$(git -C "$FORK" rev-list --count HEAD)
+(( 30000 + COMMITS >= 32513 )) || fail "$FORK has $COMMITS commits: KernelSU's version would be $((30000 + COMMITS)), below 32513"
 # The preinit runner (executed by PID 1 in place of the first init) is built against the installed UAPI headers;
 # without them Kbuild leaves preinit out and the module boots without it.
 [[ -f $OUT/usr/include/linux/unistd.h ]] || fail "no UAPI headers in $OUT/usr/include (CONFIG_HEADERS_INSTALL)"
