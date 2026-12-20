@@ -6,6 +6,10 @@
 on post-fs-data
     mkdir /dev/pc-arm-cpuinfo 0755 root root
     exec_start pc_arm_cpuinfo
+    # init starts services with umask 077, so the script's files came out 0600 root and apps could not read
+    # them: Unity games saw 0 CPUs and stopped while starting (Free Fire, #452; Endfield, #449).
+    chmod 0644 /dev/pc-arm-cpuinfo/cpuinfo.arm64.txt
+    chmod 0644 /dev/pc-arm-cpuinfo/cpuinfo.arm
     mount none /dev/pc-arm-cpuinfo/cpuinfo.arm64.txt /system/etc/berberis/cpuinfo.arm64.txt bind
     mount none /dev/pc-arm-cpuinfo/cpuinfo.arm /system/lib/arm/cpuinfo bind
 
