@@ -1429,7 +1429,10 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   it stays out): the TPS68470 PMIC passes I2C on to the devices wired behind it (daisy chain), the rear camera's
   focus motor (DW9719) waits for its supply before it is probed (a focus motor that never probes keeps the CIO2
   from registering any camera), and the OV8865 programs its mode when the stream starts, since the focus motor
-  keeps it powered.
+  keeps it powered. The IPU3 IPA's autofocus follows `AfMode` (`camera/libcamera/patches/0008`): manual is the
+  default and what Android's AF off gets, so the lens stays put (at 1 m, or at `LensPosition`); auto scans once per
+  `AfTrigger`; continuous keeps scanning as before. The HAL still reports only AF off. `LensPosition` maps linearly
+  onto the 1024 VCM steps (0 is infinity, the last step 10 cm) until lenses get a calibration.
 - **FaceTime HD camera (MacBooks)**: the Broadcom 1570 PCIe camera (`14e4:1570`) of 2012 to 2017 MacBooks has no USB
   or UVC side, so it needs [patjak's `facetimehd`](https://github.com/patjak/facetimehd) (GPL-2.0, our fork [mateusseiboth/facetimehd](https://github.com/mateusseiboth/facetimehd)), built out of tree
   by `kernel/build_facetimehd.sh` (the commit is pinned in the script; it compiles unchanged against 7.2) and
