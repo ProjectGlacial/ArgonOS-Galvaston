@@ -156,6 +156,13 @@ GOOGLE_FILES = [
     # which puts "Digital Wellbeing & parental controls" in Settings (#357).
     *_same_path("product/priv-app/WellbeingPrebuilt/WellbeingPrebuilt.apk",
                 "product/etc/sysconfig/wellbeing.xml"),
+    # Google's supervision app (com.google.android.gms.supervision, the Kids module of Play services), privileged as
+    # on a Googlebook: Family Link sets a child account up through it. The Google framework overlay names it the
+    # system supervision app (config_systemSupervision, the SYSTEM_SUPERVISION role, which only a system app may
+    # hold) and names Play services' Kids receiver the supervision profile owner; without them supervision stays off
+    # and the setup stalls on "Setting up supervision" (#445). Its privileged permissions are in
+    # privapp-permissions-google-p.xml below.
+    *_same_path("product/priv-app/KidsSupervisionStub/KidsSupervisionStub.apk"),
     ("product/etc/permissions/privapp-permissions-google-p.xml",
      "system/product/etc/permissions/privapp-permissions-google-p.xml"),
     ("product/etc/permissions/split-permissions-google.xml",
