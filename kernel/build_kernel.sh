@@ -4,7 +4,7 @@
 # Output: $KERNEL_OUT (out/kernel-pc): arch/x86/boot/bzImage and modules-install/lib/modules/<release>.
 # build_wl.sh adds Broadcom's wl to the modules (extra/wl.ko, signed the same way), build_facetimehd.sh the
 # MacBooks' FaceTime HD camera driver (extra/facetimehd.ko), build_vd55g0.sh the Surface Pro 9's IR camera sensor
-# driver (extra/vd55g0.ko).
+# driver (extra/vd55g0.ko), build_kernelsu.sh KernelSU's module (extra/kernelsu.ko, loaded only with pc.ksu=1).
 # Modules are signed with the builder's Secure Boot key: $PC_SECUREBOOT_KEYS/pc-secureboot.pem
 # (secureboot/make_keys.sh); the build stops when it is missing. build_iso.py signs bzImage itself.
 set -euo pipefail
@@ -159,4 +159,7 @@ env PATH="$CLANG:$PATH" "${MAKE[@]}" INSTALL_MOD_PATH="$OUT/modules-install" INS
 # ST's VD55G0, the Surface Pro 9's IR camera (ACPI SMO55F0), out of tree: kernel/build_vd55g0.sh clones it at a pinned
 # commit. KERNEL_VD55G0=0 leaves it out (no network for the clone).
 [[ ${KERNEL_VD55G0:-1} == 0 ]] || "$HERE/build_vd55g0.sh"
+# KernelSU's module (external/kernelsu), loaded by pc-init only with pc.ksu=1: kernel/build_kernelsu.sh.
+# KERNEL_KSU=0 leaves it out (no external/kernelsu).
+[[ ${KERNEL_KSU:-1} == 0 ]] || "$HERE/build_kernelsu.sh"
 echo "kernel: $OUT/arch/x86/boot/bzImage ($("${MAKE[@]}" -s kernelrelease))"

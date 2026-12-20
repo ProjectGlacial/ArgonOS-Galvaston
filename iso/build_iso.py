@@ -103,6 +103,9 @@ BOOT_ENTRIES = (
     # Experimental, MacBooks with a Radeon: the panel goes to the integrated GPU and the Radeon is switched off.
     # Off by default: on a MacBookPro11,5 it left the screen black (#189).
     ('LineageOS (MacBook: Intel GPU, experimental)', f'pc.live=1 pc.id={LIVE_ID} apple_gmux.igd=1 quiet'),
+    # KernelSU's root: pc-init loads its module (kernel/build_kernelsu.sh) only with pc.ksu=1; every other entry
+    # starts without it.
+    ('LineageOS (KernelSU)', f'pc.live=1 pc.id={LIVE_ID} pc.ksu=1 quiet'),
     ('LineageOS (debug: serial console, kernel log)',
      f'pc.live=1 pc.id={LIVE_ID} loglevel=7 8250.nr_uarts=4 console=ttyS0,115200'),
     # A PC without serial port: adb over the network (TCP 5555) from boot, without Settings.

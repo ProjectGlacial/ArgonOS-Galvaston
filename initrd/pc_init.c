@@ -20,6 +20,8 @@
  *   pc.id=ID        only accept a folder holding install-ID.id (written by the installer; the live ISO
  *                   uses pc.id=live), so an installed system and the live USB stick never get mixed up
  *   pc.addons=0     with pc.live=1: leave out the add-on zips in lineage-pc-addons/ on the stick
+ *   pc.ksu=1        load KernelSU's module (the system's /vendor/lib/modules/kernelsu.ko) before Android starts;
+ *                   only the boot entry "LineageOS (KernelSU)" has it
  *
  * With pc.live=1 the folder's kernel must also be the running one (the bzImage's version text against
  * uname), so an older live ISO kept on an internal disk is skipped and the stick that was booted is found.
@@ -57,6 +59,7 @@
 #include <sys/sysmacros.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/syscall.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -106,6 +109,7 @@ struct options {
 	int apex_reset;
 	int persist;
 	int no_stick_addons;
+	int ksu;
 	char id[64];
 	char iso[256];
 };
@@ -116,6 +120,7 @@ static void set_previous(struct options *o, const char *v) { o->previous = !strc
 static void set_apex_reset(struct options *o, const char *v) { o->apex_reset = !strcmp(v, "1"); }
 static void set_persist(struct options *o, const char *v) { o->persist = !strcmp(v, "1"); }
 static void set_stick_addons(struct options *o, const char *v) { o->no_stick_addons = !strcmp(v, "0"); }
+static void set_ksu(struct options *o, const char *v) { o->ksu = !strcmp(v, "1"); }
 static void set_id(struct options *o, const char *v) { snprintf(o->id, sizeof o->id, "%s", v); }
 static void set_iso(struct options *o, const char *v) { snprintf(o->iso, sizeof o->iso, "%s", v); }
 
@@ -129,6 +134,7 @@ static const struct {
 	{ "pc.apex_reset=", set_apex_reset },
 	{ "pc.persist=", set_persist },
 	{ "pc.addons=", set_stick_addons },
+	{ "pc.ksu=", set_ksu },
 	{ "pc.id=", set_id },
 	{ "iso-scan/filename=", set_iso },
 };
@@ -2666,6 +2672,27 @@ static void start_kernel_log(void)
 		close(out);
 }
 
+/* KernelSU's module from the system being started (kernel/build_kernelsu.sh), for pc.ksu=1. It goes in while pc-init
+ * is PID 1, before Android's init: KernelSU then hooks the start of `init selinux_setup` as its own first stage would.
+ * A module that does not load (a system from before KernelSU, a kernel it was not built for) only costs the root. */
+#define KSU_MODULE ANDROID_ROOT "/system/vendor/lib/modules/kernelsu.ko"
+
+static void load_kernelsu(const struct options *o)
+{
+	if (!o->ksu)
+		return;
+	int fd = open(KSU_MODULE, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) {
+		say("pc.ksu=1: no KernelSU module in this system: %s", strerror(errno));
+		return;
+	}
+	if (syscall(SYS_finit_module, fd, "", 0))
+		say("pc.ksu=1: KernelSU does not load, starting without it: %s", strerror(errno));
+	else
+		say("pc.ksu=1: KernelSU loaded");
+	close(fd);
+}
+
 /* Hard disks on the BFQ scheduler from the start of the boot (pc-drivers.sh only does it 15 s in, after the
  * system and the APEXes were read on the kernel's default one). Flash disks keep theirs. #229 */
 static void use_bfq_on_hard_disks(void)
@@ -2738,6 +2765,7 @@ static int stage1(void)
 		say("cannot open /metadata to system: %s", strerror(errno));
 	keep_live_logs(&p);
 	start_kernel_log();
+	load_kernelsu(&o);
 	say("system %s (%s), data %s (%s), metadata %s (%s), %d add-ons; starting Android", p.system, p.system_kind,
 	    p.data, p.data_kind, p.metadata, p.metadata_kind, p.addon_count);
 

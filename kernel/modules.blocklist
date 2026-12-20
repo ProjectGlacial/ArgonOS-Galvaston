@@ -10,3 +10,7 @@ blocklist facetimehd
 # b43: it asks for its firmware as it probes, and Broadcom's firmware for most of its cards is only there once
 # rootdir/pc-b43-firmware.sh has downloaded it and bound it over /vendor/firmware/b43 (post-fs); that script loads it.
 blocklist b43
+
+# kernelsu: KernelSU's root, an option of its own boot entry; pc-init loads it as PID 1 with pc.ksu=1, before Android
+# starts. Nothing else may load it: the normal boot entry stays without it.
+blocklist kernelsu

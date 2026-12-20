@@ -74,6 +74,11 @@
        firmware for. Our fork of joanbm/broadcom-wl-linux-mainline (Broadcom's tarball with patches for current
        kernels; the tarball itself is downloaded by kernel/build_wl.sh): adds the PCI ids wl claims and wlan0. -->
   <project path="external/broadcom-wl" name="broadcom-wl-linux-mainline" remote="pc" revision="lineage-pc" />
+  <!-- KernelSU, the optional root of the "LineageOS (KernelSU)" boot entry: our fork of tiann/KernelSU (tag v3.3.2) with
+       our commits on branch lineage-24.0. kernel/build_kernelsu.sh builds its kernel/ folder into kernelsu.ko, signed
+       like the other modules; pc-init loads it only with pc.ksu=1. It needs its full history: the module's version is
+       counted from it. -->
+  <project path="external/kernelsu" name="KernelSU" remote="pc" revision="lineage-24.0" />
   <!-- Linux apps: the Wayland compositor, one Android window per Linux window. -->
   <project path="packages/apps/PcWayland" name="android_packages_apps_PcWayland" remote="pc" revision="lineage-24.0" />
   <!-- Remote desktop: the RDP server behind Settings' switch, on FreeRDP's server library. -->
