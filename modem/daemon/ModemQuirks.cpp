@@ -32,13 +32,16 @@ bool writeKnob(const std::string& path, const char* value) {
     return isWritten;
 }
 
-// The Surface Go 2's LTE modem (Qualcomm Snapdragon X16, USB 045e:09a5, cdc_mbim). cdc_ncm sends the NTB input
+// The Surface Go and Go 2 LTE modem (Qualcomm Snapdragon X16, cdc_mbim; USB 045e:096e on the Go, 045e:09a5 on the
+// Go 2). cdc_ncm sends the NTB input
 // size (SET_NTB_INPUT_SIZE) while it binds, and this modem's firmware does not take it then: it answers every
 // MBIM OPEN with a failure (#238's logs). Writing rx_max sends the size again, once the modem is up; 16383 first,
 // so that 16384 differs from the current value and cdc_ncm really sends it. The reporter's test and
 // linux-surface's wiki (done at boot, before ModemManager opens the modem) write rx_max only.
-bool isSurfaceGo2Modem(const ModemInfo& modem) {
-    return modem.id == "usb 045e:09a5" && modem.controlDriver == "cdc_mbim" && !modem.networkInterface.empty();
+bool isSurfaceGoX16Modem(const ModemInfo& modem) {
+    // The Go's modem failed every MBIM OPEN the same way (#460's logs, "MBIM open on /dev/cdc-wdm0 failed").
+    const bool isSurfaceGo = modem.id == "usb 045e:096e" || modem.id == "usb 045e:09a5";
+    return isSurfaceGo && modem.controlDriver == "cdc_mbim" && !modem.networkInterface.empty();
 }
 
 void resendNtbInputSize(const ModemInfo& modem, const std::string& sysRoot) {
@@ -54,7 +57,7 @@ struct Quirk {
 };
 
 constexpr Quirk kQuirks[] = {
-        {"Surface Go 2 LTE: NTB input size sent again (#238)", isSurfaceGo2Modem, resendNtbInputSize},
+        {"Surface Go LTE: NTB input size sent again (#238, #460)", isSurfaceGoX16Modem, resendNtbInputSize},
 };
 
 }  // namespace

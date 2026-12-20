@@ -1587,7 +1587,7 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
     100 seconds. `pc-modemd --report` prints the log kept since the daemon started, without the test.
     The kernel side (`cdc_mbim`, `qmi_wwan`, `option`, `qcserial`, `wwan`, `cdc-wdm`) is already built as modules.
   - **Quirks** (`modem/daemon/ModemQuirks.cpp`, chosen by the modem's USB id and driver, before each MBIM open):
-    the Surface Go 2's LTE modem (Qualcomm Snapdragon X16, USB `045e:09a5`, `cdc_mbim`) does not take the NTB input
+    the Surface Go and Go 2 LTE modem (Qualcomm Snapdragon X16, USB `045e:096e` on the Go, `045e:09a5` on the Go 2, `cdc_mbim`) does not take the NTB input
     size cdc_ncm sends while it binds, and answers every MBIM open with a failure. The daemon writes `rx_max` under
     `/sys/class/net/wwan0/cdc_ncm/` (16383, then 16384, so cdc_ncm sends the size again), as linux-surface's wiki
     does at boot before ModemManager starts; the reporter's test of the same writes opened the modem (#238).
