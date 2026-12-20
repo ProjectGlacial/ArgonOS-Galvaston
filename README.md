@@ -3073,11 +3073,7 @@ phone, a tablet or a Googlebook. The system and the other apps keep seeing this 
   (`pc-device-profile-<id>`, listed in `device.mk`; the sources are `frameworks/base/data/pc-device-profiles`). A new
   profile is a new file, a new `prebuilt_etc` there and a new line in `device.mk`.
 - 19 come from the [Aurora Store](https://gitlab.com/AuroraOSS/gplayapi) device list (GPL-3.0-or-later; only the device identifiers, rewritten in our format), 3 from the LineageOS device trees (Pixel 9a, Pixel Tablet, partial Galaxy
-  S25) and 3 are Googlebooks. Each file says where its values come from and what is not confirmed.
-- A desktop (Googlebook) profile must be an x86_64 Googlebook. The HP Googlebook 14 and the Dell XPS Googlebook are ARM
-  machines and were removed (#450): with their identity the Play Store installed the arm64 Google Play services, which
-  then ran under the ARM translator, loaded Google's x86_64 modules next to its ARM code and crashed every few seconds.
-  A person who had one of them chosen is back on "This PC".
+  S25) and 5 are Googlebooks. Each file says where its values come from and what is not confirmed.
 - "This PC" (no profile) and a Googlebook profile keep `type.pc` and add `com.google.desktop.gms`, so the Play offers the
   desktop Chrome; a phone profile hides the PC features.
 - `pc-mobile-mode-selinux-enforce` is the one-byte file the zygote mounts over `/sys/fs/selinux/enforce` for a marked
