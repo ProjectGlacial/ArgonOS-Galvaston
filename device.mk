@@ -502,6 +502,10 @@ PRODUCT_PACKAGES += \
     PcDisks \
     PcRemote
 
+# LineageOS's Recorder (voice notes), from our fork (local_manifest.xml): it comes with LineageOS's phone
+# configuration (vendor/lineage/config/common_mobile_full.mk), which this product does not inherit.
+PRODUCT_PACKAGES += Recorder
+
 # What differs between the editions in one system image (editions/): the image editor and the file manager's
 # quick viewer are PcViewer on microG and Google's Viewer on the Google apps edition, through two pairs of
 # overlays in /system/overlay switched by its config.xml (the Google apps edition puts
