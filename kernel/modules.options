@@ -36,3 +36,11 @@ options snd_sof_pci_intel_mtl softdep pre: snd_hda_codec_intelhdmi
 options snd_sof_pci_intel_lnl softdep pre: snd_hda_codec_intelhdmi
 options snd_sof_pci_intel_ptl softdep pre: snd_hda_codec_intelhdmi
 options snd_sof_pci_intel_nvl softdep pre: snd_hda_codec_intelhdmi
+
+# Bluetooth adapters never autosuspend (#167, #459), from the moment btusb binds them, hotplugged ones too.
+# btusb turns USB autosuspend on at probe (CONFIG_BT_HCIBTUSB_AUTOSUSPEND), and pc-wakeup.sh only turns it off
+# again at boot_completed, for adapters plugged in at boot. Android closes hci0 whenever Bluetooth is off and
+# after the kernel's own setup, and a closed adapter suspends 2 s later. The Barrot dongle 33fa:0001 (no remote
+# wakeup) then never answered HCI Reset again until it was replugged ("Opcode 0x1003 tx timeout", the stack
+# aborting on RESET 0x0c03).
+options btusb enable_autosuspend=0
