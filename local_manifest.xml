@@ -34,6 +34,9 @@
   <!-- SurfaceFlinger: with two screens the internal one (the desktop's) paces and presents first. -->
   <remove-project name="LineageOS/android_frameworks_native" />
   <project path="frameworks/native" name="android_frameworks_native" remote="pc" revision="pc" />
+  <!-- Recorder that reports a microphone it can't open instead of crashing (no microphone on a desktop PC). -->
+  <remove-project name="LineageOS/android_packages_apps_Recorder" />
+  <project path="packages/apps/Recorder" name="android_packages_apps_Recorder" remote="pc" revision="lineage-24.0" />
   <remove-project name="LineageOS/android_packages_apps_Launcher3" />
   <project path="packages/apps/Launcher3" name="android_packages_apps_Launcher3" remote="pc" revision="pc" />
   <project path="vendor/pc/ui" name="android_vendor_pc_ui" remote="pc" revision="lineage-24.0" />
