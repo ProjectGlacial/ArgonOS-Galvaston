@@ -353,7 +353,8 @@ lists every install on the computer plus the other systems it finds (Windows, ot
 Kernel command line: `pc.src=<folder>` (default `lineage`), `pc.live=1` (data in RAM),
 `pc.persist=1` with `pc.live=1` (data in `LineageOS/userdata.img` on the stick, see below), `pc.addons=0` with
 `pc.live=1` (leave out the add-on zips of `lineage-pc-addons/`, see "Google apps in the live session"),
-`pc.previous=1` (boot the previous system), `pc.apex_reset=1` (remove the decompressed APEXes once), `pc.id=<id>` (only a folder holding `install-<id>.id`; the
+`pc.previous=1` (boot the previous system), `pc.apex_reset=1` (remove the decompressed APEXes once), `pc.ksu=1`
+(load KernelSU's module before Android starts, see "Root access"), `pc.id=<id>` (only a folder holding `install-<id>.id`; the
 live ISO uses `pc.id=live`, so a USB stick and an installed system never boot each other; a live boot also
 requires the folder's `kernel` to be the running one, read from the bzImage's version text, so an older live ISO kept on an
 internal disk is skipped and the stick that was booted is used, #290 #410), plus `androidboot.hardware=pc` and
@@ -2272,8 +2273,17 @@ app then needs your approval in a prompt, remembered in the Root manager app, wh
 and a log of root use. With the switch off there is no `su` on the device under any name or path a root detector
 checks (the client is `/system_ext/bin/pcroot/pcroot-client`, on no PATH, and a root the person adds is not
 shadowed); turning the switch on mounts it as `/vendor/xbin/su` and turning it off removes it, in every process,
-without a reboot. Our own `su` and root service were chosen over KernelSU, which has no support for a non-GKI x86_64 7.x kernel. Details:
-packages/apps/PcRoot/README.md.
+without a reboot. Details: packages/apps/PcRoot/README.md.
+
+KernelSU is an option of its own boot entry, never on by default. Its module (`external/kernelsu`, our fork of
+tiann/KernelSU v3.3.2, built by `kernel/build_kernelsu.sh` and signed with the builder's key like the other modules)
+is in every image as `/vendor/lib/modules/kernelsu.ko`, and pc-init loads it only when the kernel command line has
+`pc.ksu=1`: the GRUB entry "LineageOS (<place>), KernelSU" in the install's more options submenu, or "LineageOS
+(KernelSU)" on the live ISO. Install KernelSU's manager (upstream's APK, v3.3.2 or newer) to grant root and add modules.
+The main entry starts without it: if a KernelSU module stops the start, pick the main entry and remove the module in
+the manager. It is not built into the kernel because it patches the kernel's syscall path at load time, which takes
+back a Spectre mitigation (branch history injection) while it is loaded. With KernelSU running, keep Settings > Root
+access off, so only KernelSU asks for root.
 
 ## Desktop
 
@@ -2542,6 +2552,7 @@ Not started, in rough order:
 | `kernel/build_wl.sh` | builds Broadcom's `wl` against the kernel and installs it, signed, with the in-tree modules |
 | `kernel/build_facetimehd.sh` | clones patjak's `facetimehd` at a pinned commit, builds it against the kernel and installs it, signed, with the in-tree modules |
 | `kernel/build_vd55g0.sh` | clones ST's `vd55g0` driver (the Surface Pro 9 IR camera) from our fork at a pinned commit, builds it against the kernel and installs it, signed, with the in-tree modules |
+| `kernel/build_kernelsu.sh` | builds KernelSU's module from `external/kernelsu` against the kernel and installs it, signed, with the in-tree modules (`KERNEL_KSU=0` leaves it out); `kernel/patches/0069` exports what it calls |
 | `audio/`, `wifi/`, `camera/` | HAL configuration; `wifi/pc-radios.sh` turns Wi-Fi back on when a laptop's Wi-Fi key lifts the radio's hardware block (Android does not follow rfkill); `wifi/pc-radio-keys` sends the airplane mode, Wi-Fi and Bluetooth keys to Android's switches instead of rfkill-input |
 | `keyboard/` | the AT keyboard's IDC, and `pc-keymap`, which names a laptop's extra keys from systemd's keyboard hwdb (`60-keyboard.hwdb`, LGPL-2.1-or-later, `NOTICE.md`) |
 | `sepolicy/` | vendor policy, and system_ext policy in `sepolicy/public` and `sepolicy/private` (SELinux is permissive while it is completed) |
@@ -2979,6 +2990,7 @@ license (see Credits).
   - The [minigbm](https://github.com/mateusseiboth/android_external_minigbm) and [aospext](https://github.com/mateusseiboth/android_glodroid_aospext) forks come from android-generic.
 - [facetimehd](https://github.com/patjak/facetimehd) by Patrik Jakobsson and contributors (GPL-2.0): the FaceTime HD camera driver, built by `kernel/build_facetimehd.sh`; [facetimehd-firmware](https://github.com/patjak/facetimehd-firmware): where the offsets and checksums of Apple's firmware and sensor files in `rootdir/pc-facetimehd-firmware.sh` come from. The firmware is Apple's and is downloaded from Apple, never shipped.
 - [vd55g0-linux-driver](https://github.com/STMicroelectronics/vd55g0-linux-driver) by STMicroelectronics (GPL-2.0): the VD55G0 sensor driver of the Surface Pro 9 IR camera, built by `kernel/build_vd55g0.sh` from our fork; its Surface support (ACPI, supplies, IR emitter, RAW10) is XCraftTM's patch from #228.
+- [KernelSU](https://github.com/tiann/KernelSU) by weishu and contributors (GPL-2.0 for the kernel module): the optional root of the KernelSU boot entry, built by `kernel/build_kernelsu.sh` from our fork ([mateusseiboth/KernelSU](https://github.com/mateusseiboth/KernelSU), branch `lineage-24.0`). Its manager is upstream's APK, not shipped.
 - [BackTalk](https://github.com/trypsynth/backtalk) (Apache-2.0): the screen reader of the microG edition, and [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPL-3.0) for Android: its speech engine. Both APKs are upstream's, fetched by `a11y/fetch_a11y.sh`, not changed.
 - [Android-x86](https://www.android-x86.org): the original Android-on-PC work, including installing into a folder and booting through GRUB.
 - [GloDroid](https://github.com/GloDroid): aospext (Mesa built inside the Android build) and minigbm's gbm_mesa backend.

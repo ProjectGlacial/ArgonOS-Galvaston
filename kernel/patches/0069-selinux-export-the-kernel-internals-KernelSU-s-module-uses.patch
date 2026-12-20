@@ -1,0 +1,166 @@
+From: LineageOS for PCs
+Subject: [PATCH] selinux: export the kernel internals KernelSU's module uses
+
+KernelSU (external/kernelsu, our fork of tiann/KernelSU) is built as a
+loadable module with the kernel, signed with the builder's key like the
+other modules, and loaded by pc-init with finit_module() only when the
+boot entry has pc.ksu=1. Upstream's module calls 63 functions and
+variables the kernel does not export (kallsyms, SELinux policy database,
+mounts, pids, syscall wrappers, the sys_enter tracepoint): its own loader
+writes their addresses from kallsyms into the module before loading it,
+which breaks the signature, so Secure Boot would refuse it.
+
+Export them in the KERNELSU namespace, which only that module imports.
+Nothing changes in how the kernel works; under Secure Boot only modules
+signed with the builder's key load at all, and without it any module can
+already find these symbols with a kprobe. The list is what modpost asks
+for: a KernelSU update that needs another symbol stops at modpost with
+"undefined!".
+
+---
+--- a/security/selinux/Makefile
++++ b/security/selinux/Makefile
+@@ -23,6 +23,10 @@
+ selinux-$(CONFIG_NETLABEL) += netlabel.o
+ selinux-$(CONFIG_SECURITY_INFINIBAND) += ibpkey.o
+ selinux-$(CONFIG_IMA) += ima.o
++# The kernel internals KernelSU's module uses (external/kernelsu, loaded only with pc.ksu=1).
++ifeq ($(CONFIG_X86_64)$(CONFIG_EXT4_FS)$(CONFIG_KPROBES),yyy)
++selinux-y += ksu_exports.o
++endif
+ 
+ genhdrs := flask.h av_permissions.h
+ 
+--- /dev/null
++++ b/security/selinux/ksu_exports.c
+@@ -0,0 +1,130 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * The kernel internals KernelSU's loadable module (kernelsu.ko, external/kernelsu) calls directly.
++ *
++ * Upstream KernelSU's module is made for GKI kernels: its loader (ksuinit) writes the addresses of these
++ * symbols from kallsyms into the module before loading it, which breaks the module's signature. Here the
++ * module is signed with the builder's key like every other one and loaded by pc-init with finit_module,
++ * so the kernel has to export them. They are exported in the KERNELSU namespace, which only that module
++ * imports. Exporting changes nothing in the kernel's behaviour; with Secure Boot only modules signed with
++ * the builder's key load at all.
++ */
++#include <linux/cred.h>
++#include <linux/export.h>
++#include <linux/fs.h>
++#include <linux/fs_struct.h>
++#include <linux/fsnotify_backend.h>
++#include <linux/kallsyms.h>
++#include <linux/mm_types.h>
++#include <linux/nsfs.h>
++#include <linux/pid.h>
++#include <linux/proc_ns.h>
++#include <linux/ptrace.h>
++#include <linux/sched/signal.h>
++#include <linux/sched/task.h>
++#include <linux/sched/user.h>
++#include <linux/seccomp.h>
++#include <linux/task_work.h>
++#include <linux/uaccess.h>
++#include <trace/events/syscalls.h>
++
++#include "avc.h"
++#include "avc_ss.h"
++#include "objsec.h"
++#include "security.h"
++#include "ss/avtab.h"
++#include "ss/conditional.h"
++#include "ss/ebitmap.h"
++#include "ss/hashtab.h"
++#include "ss/mls.h"
++#include "ss/policydb.h"
++#include "ss/sidtab.h"
++#include "ss/symtab.h"
++
++/* Declared in headers private to fs/ and fs/ext4/. */
++int path_mount(const char *dev_name, const struct path *path, const char *type_page, unsigned long flags,
++	       void *data_page);
++int path_umount(const struct path *path, int flags);
++void ext4_unregister_sysfs(struct super_block *sb);
++
++/* The syscall wrappers KernelSU calls in place of the syscalls. */
++long __x64_sys_close(const struct pt_regs *regs);
++long __x64_sys_setns(const struct pt_regs *regs);
++long __x64_sys_unshare(const struct pt_regs *regs);
++
++#define KSU_EXPORT(sym) EXPORT_SYMBOL_NS_GPL(sym, "KERNELSU")
++
++/* Symbols */
++KSU_EXPORT(kallsyms_lookup);
++KSU_EXPORT(kallsyms_lookup_name);
++KSU_EXPORT(kallsyms_lookup_size_offset);
++KSU_EXPORT(kallsyms_on_each_symbol);
++
++/* Tasks, credentials and namespaces */
++KSU_EXPORT(alloc_uid);
++KSU_EXPORT(change_pid);
++KSU_EXPORT(current_is_single_threaded);
++KSU_EXPORT(find_task_by_vpid);
++KSU_EXPORT(free_pids);
++KSU_EXPORT(init_mm);
++KSU_EXPORT(mntns_operations);
++KSU_EXPORT(ns_get_path);
++KSU_EXPORT(seccomp_filter_release);
++KSU_EXPORT(set_cred_ucounts);
++KSU_EXPORT(task_work_add);
++KSU_EXPORT(tasklist_lock);
++
++/* Memory and user copies */
++KSU_EXPORT(copy_to_kernel_nofault);
++KSU_EXPORT(strncpy_from_user_nofault);
++
++/* Files and mounts */
++KSU_EXPORT(dentry_open_nonotify);
++KSU_EXPORT(ext4_unregister_sysfs);
++KSU_EXPORT(fsnotify_destroy_group);
++KSU_EXPORT(path_mount);
++KSU_EXPORT(path_umount);
++KSU_EXPORT(set_fs_pwd);
++
++/* Syscalls and the sys_enter tracepoint */
++KSU_EXPORT(__x64_sys_close);
++KSU_EXPORT(__x64_sys_setns);
++KSU_EXPORT(__x64_sys_unshare);
++KSU_EXPORT(__tracepoint_sys_enter);
++
++/* SELinux: access vectors, state and policy */
++KSU_EXPORT(avc_has_perm);
++KSU_EXPORT(avc_ss_reset);
++KSU_EXPORT(security_bounded_transition);
++KSU_EXPORT(selinux_blob_sizes);
++KSU_EXPORT(selinux_state);
++KSU_EXPORT(selinux_status_update_policyload);
++KSU_EXPORT(selnl_notify_policyload);
++KSU_EXPORT(avtab_alloc);
++KSU_EXPORT(avtab_destroy);
++KSU_EXPORT(avtab_insert_nonunique);
++KSU_EXPORT(avtab_search_node);
++KSU_EXPORT(avtab_search_node_next);
++KSU_EXPORT(cond_compute_av);
++KSU_EXPORT(ebitmap_contains);
++KSU_EXPORT(ebitmap_destroy);
++KSU_EXPORT(ebitmap_equal);
++KSU_EXPORT(ebitmap_get_bit);
++KSU_EXPORT(ebitmap_set_bit);
++KSU_EXPORT(__hashtab_insert);
++KSU_EXPORT(mls_compute_context_len);
++KSU_EXPORT(mls_context_to_sid);
++KSU_EXPORT(mls_sid_to_context);
++KSU_EXPORT(policydb_context_isvalid);
++KSU_EXPORT(policydb_destroy);
++KSU_EXPORT(policydb_filenametr_search);
++KSU_EXPORT(policydb_load_isids);
++KSU_EXPORT(policydb_read);
++KSU_EXPORT(policydb_write);
++KSU_EXPORT(sidtab_context_to_sid);
++KSU_EXPORT(sidtab_destroy);
++KSU_EXPORT(sidtab_search_entry);
++KSU_EXPORT(sidtab_sid2str_get);
++KSU_EXPORT(sidtab_sid2str_put);
++KSU_EXPORT(symtab_insert);
++KSU_EXPORT(symtab_search);
