@@ -18,3 +18,21 @@ options snd_usb_audio skip_validation=1 ignore_ctl_error=1 index=-2,-2,-2,-2,-2,
 # Screens without a range (and external monitors' automatic switching, whose modes stay in their own groups) are
 # unchanged; the Refresh rate setting still decides when it is set.
 options amdgpu freesync_video=1
+
+# ueventd loads the Intel HDMI codec's driver before Intel SOF's PCI front-ends (#458). SOF probes the HD Audio bus
+# while its PCI driver binds and asks for the driver of each codec it finds (request_module, rootdir/pc-modprobe.sh).
+# Until apexd-bootstrap has activated the runtime APEX that helper cannot run (sh and modprobe need its bionic), so
+# on a fast coldboot the i915 HDMI codec (hdaudio:v8086281A, address 2) found no driver, SOF dropped it ("codec #2
+# probe error, ret: -2", "no hda codecs found!") and ueventd loaded snd_hda_codec_intelhdmi for it a moment later,
+# too late. The machine driver (sof_es8336 on a Bmax Y11 Plus) then waited for the HDMI codec forever and no sound
+# card came up. With the driver already loaded, the codec binds as soon as SOF registers it. One line for each SOF
+# front-end with an HD Audio bus (tng, Merrifield, has none). The names are module names, with underscores.
+options snd_sof_pci_intel_skl softdep pre: snd_hda_codec_intelhdmi
+options snd_sof_pci_intel_apl softdep pre: snd_hda_codec_intelhdmi
+options snd_sof_pci_intel_cnl softdep pre: snd_hda_codec_intelhdmi
+options snd_sof_pci_intel_icl softdep pre: snd_hda_codec_intelhdmi
+options snd_sof_pci_intel_tgl softdep pre: snd_hda_codec_intelhdmi
+options snd_sof_pci_intel_mtl softdep pre: snd_hda_codec_intelhdmi
+options snd_sof_pci_intel_lnl softdep pre: snd_hda_codec_intelhdmi
+options snd_sof_pci_intel_ptl softdep pre: snd_hda_codec_intelhdmi
+options snd_sof_pci_intel_nvl softdep pre: snd_hda_codec_intelhdmi

@@ -800,6 +800,14 @@ thread (S16/S24/S32/float, extra microphones dropped, mono as the mean of the fi
 the 48 kHz `DMIC (*)` is the one `pc-audio.sh` publishes (the 16 kHz one does not match the lookup). No kernel option is
 needed: the Jasper Lake machine driver does not use the DMIC count of the NHLT table to pick its topology.
 
+The Bmax Y11 Plus (Jasper Lake, SOF with an ES8336, #458) had no sound card on most boots: `pc-audio.sh` waited its 40 s
+for the SOF controller's card and gave up. SOF probes the HD Audio bus while its PCI driver binds and asks for the HDMI
+codec's driver through `rootdir/pc-modprobe.sh`, which cannot run before apexd-bootstrap has activated the runtime APEX.
+On a fast boot SOF got there first, dropped the i915 HDMI codec ("codec #2 probe error, ret: -2", "no hda codecs found!"),
+ueventd loaded `snd_hda_codec_intelhdmi` 0.6 s too late, and the `sof_es8336` machine driver waited for the HDMI codec
+(`ehdaudio0D2`) forever. `kernel/modules.options` now makes ueventd load `snd_hda_codec_intelhdmi` before every SOF PCI
+front-end with an HD Audio bus (`softdep pre:` lines, skl to nvl), so the codec binds as soon as SOF registers it.
+
 AMD laptops (Ryzen with the ACP, such as the Lenovo IdeaPad 5 14ALC05 #303 and the ASUS Vivobook Go 15 #292) have the
 speakers on the HD Audio card and the built-in digital microphone on a card of its own (`acp`, `acp6x`, `acp63`) with a
 capture PCM only, named `DMIC capture dmic-hifi-0`. The audio HAL opened card 0's analog capture (the jack's), which
