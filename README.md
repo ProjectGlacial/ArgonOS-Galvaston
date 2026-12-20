@@ -2301,8 +2301,8 @@ is in every image as `/vendor/lib/modules/kernelsu.ko`, and pc-init loads it onl
 The main entry always starts without it. If a KernelSU module stops the start, start the KernelSU entry again and
 press the volume down key three times or more while it starts (KernelSU's safe mode: modules off), then remove the
 module in the manager. It is not built into the kernel because it patches the kernel's syscall path at load time, which takes
-back a Spectre mitigation (branch history injection) while it is loaded. With KernelSU running, keep Settings > Root
-access off, so only KernelSU asks for root.
+back a Spectre mitigation (branch history injection) while it is loaded. With KernelSU running, pc-init sets
+`ro.pc.ksu=1` (in the ramdisk properties) and Settings hides Root access, so only KernelSU asks for root.
 
 ## Desktop
 

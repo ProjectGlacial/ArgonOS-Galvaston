@@ -1401,6 +1401,9 @@ static int mount_root(struct plan *p)
  * stays unset, as before. Android's init reads this file, the boot image's ramdisk properties, first. */
 #define LAYERS_PROP_DIR "/second_stage_resources/system/etc/ramdisk"
 #define LAYERS_PROP_KEY "ro.oem.build.fingerprint"
+/* In the same file, ro.pc.ksu=1 when KernelSU was loaded: Settings then hides the Root access of pc_rootd, as the
+ * KernelSU manager grants root on that start. */
+#define KSU_PROP_KEY "ro.pc.ksu"
 
 /* "pc-layers/<count>/<hash of each layer's path, size and time>", empty without layers. */
 static void describe_layers(const struct plan *p, char *out, size_t len)
@@ -1421,15 +1424,16 @@ static void describe_layers(const struct plan *p, char *out, size_t len)
 }
 
 /* Run inside the Android root, after the first stage mounted /second_stage_resources. */
-static void write_layers_prop(const char *layers)
+static void write_ramdisk_props(const char *layers, int ksu)
 {
-	if (!layers[0])
+	if (!layers[0] && !ksu)
 		return;
 	mkdir("/second_stage_resources/system", 0755);
 	mkdir("/second_stage_resources/system/etc", 0755);
 	mkdir(LAYERS_PROP_DIR, 0755);
 	int fd = open(LAYERS_PROP_DIR "/build.prop", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-	if (fd < 0 || dprintf(fd, "%s=%s\n", LAYERS_PROP_KEY, layers) < 0)
+	if (fd < 0 || (layers[0] && dprintf(fd, "%s=%s\n", LAYERS_PROP_KEY, layers) < 0) ||
+	    (ksu && dprintf(fd, "%s=1\n", KSU_PROP_KEY) < 0))
 		say("cannot write %s/build.prop: %s", LAYERS_PROP_DIR, strerror(errno));
 	if (fd >= 0)
 		close(fd);
@@ -2677,20 +2681,23 @@ static void start_kernel_log(void)
  * A module that does not load (a system from before KernelSU, a kernel it was not built for) only costs the root. */
 #define KSU_MODULE ANDROID_ROOT "/system/vendor/lib/modules/kernelsu.ko"
 
-static void load_kernelsu(const struct options *o)
+/* 1 when KernelSU is loaded. */
+static int load_kernelsu(const struct options *o)
 {
 	if (!o->ksu)
-		return;
+		return 0;
 	int fd = open(KSU_MODULE, O_RDONLY | O_CLOEXEC);
 	if (fd < 0) {
 		say("pc.ksu=1: no KernelSU module in this system: %s", strerror(errno));
-		return;
+		return 0;
 	}
-	if (syscall(SYS_finit_module, fd, "", 0))
-		say("pc.ksu=1: KernelSU does not load, starting without it: %s", strerror(errno));
-	else
+	int loaded = !syscall(SYS_finit_module, fd, "", 0);
+	if (loaded)
 		say("pc.ksu=1: KernelSU loaded");
+	else
+		say("pc.ksu=1: KernelSU does not load, starting without it: %s", strerror(errno));
 	close(fd);
+	return loaded;
 }
 
 /* Hard disks on the BFQ scheduler from the start of the boot (pc-drivers.sh only does it 15 s in, after the
@@ -2765,7 +2772,7 @@ static int stage1(void)
 		say("cannot open /metadata to system: %s", strerror(errno));
 	keep_live_logs(&p);
 	start_kernel_log();
-	load_kernelsu(&o);
+	int ksu = load_kernelsu(&o);
 	say("system %s (%s), data %s (%s), metadata %s (%s), %d add-ons; starting Android", p.system, p.system_kind,
 	    p.data, p.data_kind, p.metadata, p.metadata_kind, p.addon_count);
 
@@ -2778,7 +2785,7 @@ static int stage1(void)
 	for (size_t i = 0; i < sizeof FIRST_STAGE / sizeof *FIRST_STAGE; i++)
 		if (FIRST_STAGE[i].run(&FIRST_STAGE[i]))
 			say("first stage: %s: %s", FIRST_STAGE[i].target, strerror(errno));
-	write_layers_prop(layers);
+	write_ramdisk_props(layers, ksu);
 	gid_t groups[] = { AID_READPROC };
 	setgroups(1, groups);
 	clearenv();
