@@ -1013,7 +1013,8 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
 ## Hardware support
 
 - **Vulkan** (`vulkan/`): `vulkan.pc` loads the Mesa driver of the GPU it finds on the render nodes
-  (`vulkan_gpu.h`: the GPU on the laptop's panel first, then the last node; Intel by generation, NVIDIA by chipset,
+  (`vulkan_gpu.h`: the GPU on the laptop's panel first, then `vendor.pc.gpu.render_node`, then the last GPU with a
+  connected screen, then the last node; Intel by generation, NVIDIA by chipset,
   virtio-gpu only when the host offers Venus, `driver_map.h`). At boot `pc-drivers.sh` runs `pc-vulkan-probe`, which
   makes the same lookup without loading a Vulkan driver, and keeps the Vulkan features when it finds a GPU. With
   none, `pc-no-vulkan.xml` is laid over them and apps draw with OpenGL ES. The version feature says 1.3: Mesa is built
@@ -1475,7 +1476,9 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
 - **One GPU draws everything** (#398, `rootdir/pc-gpu-power.sh`): the script also publishes the render node of the GPU that
   drives the panel as `vendor.pc.gpu.render_node` (for example `/dev/dri/renderD129`). Mesa's Vulkan loader (RADV, ANV,
   hasvk, NVK), its EGL and the codec2 service use that node only, so a laptop with an AMD iGPU and an AMD dGPU no longer
-  draws Chrome and Unity into buffers minigbm allocated on the other GPU (scrambled tiles). One GPU: nothing changes.
+  draws Chrome and Unity into buffers minigbm allocated on the other GPU (scrambled tiles). Without a panel (a desktop
+  with two render nodes) it publishes the last render node whose GPU has a connected screen (#290). One GPU: nothing
+  changes.
 - **Discrete GPU off when idle** (#189, `rootdir/pc-gpu-power.sh`, post-fs, before the composer opens the cards):
   - *MacBook with gmux* (apple-gmux, built in: `kernel/config.d/gmux.config`): the firmware leaves the panel mux on the
     discrete Radeon when the system is not macOS, so i915 cannot read the eDP link ("failed to retrieve link
@@ -1502,9 +1505,13 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
     A GPU that drives a connected output is left alone. NVIDIA keeps its own handling in `pc-drivers.sh`.
   - *Which GPU draws*: gralloc (minigbm's gbm_mesa driver) allocates every buffer on the render node of the GPU that
     drives the laptop's own panel (eDP, LVDS or DSI connected), and the Vulkan dispatcher (`vulkan_pc.c`) follows the
-    same rule; with no such panel it is the last render node, as before. A hybrid laptop with Intel on the panel and an
-    AMD card beside it used to draw on the AMD GPU into buffers the Intel display engine could not read (white screen
-    with horizontal bands, #192). `logcat | grep minigbm` shows `Found GPU ... (panel node ...)`.
+    same rule; with no such panel it is the node `pc-gpu-power.sh` published at boot (`vendor.pc.gpu.render_node`,
+    fixed for the whole boot, so a monitor plugged in later moves nothing), else the last GPU with a connected screen,
+    else the last render node. A hybrid laptop with Intel on the panel and an AMD card beside it used to draw on the
+    AMD GPU into buffers the Intel display engine could not read (white screen with horizontal bands, #192). A desktop
+    with its monitor on the Intel iGPU and an RTX card on nouveau, which registers its render node last since it loads
+    GSP, drew on NVIDIA and showed nothing (#290). `logcat | grep minigbm` shows `Found GPU ... (<reason> node ...)`,
+    the reason being `panel`, `published`, `screen`, `only` or `last`.
   - *A monitor on the other GPU* (the HDMI port of an NVIDIA card on nouveau, the panel on Intel): the panel's GPU
     draws everything and `drm_hwcomposer` shows that display through a copy of each frame. Its client target is
     allocated linear (minigbm, only while connected screens hang on two GPUs), the display's GPU copies it into a

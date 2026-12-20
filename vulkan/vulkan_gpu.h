@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 
 #include <xf86drm.h>
@@ -131,43 +132,92 @@ static int read_pci_path(const char *entry, char *out)
 	return realpath(link, out) != NULL;
 }
 
-/* 1 when the GPU behind render node `minor` drives a connected panel of the laptop itself. */
-static int drives_panel(int minor)
+/* 1 when a connector status matching `pattern` is connected and its card is the PCI device `gpu`. */
+static int has_connected_status(const char *pattern, const char *gpu)
+{
+	glob_t found;
+	if (glob(pattern, 0, NULL, &found))
+		return 0;
+	int connected = 0;
+	for (size_t n = 0; n < found.gl_pathc && !connected; n++) {
+		/* A writeback connector (amdgpu) is no screen. */
+		if (strstr(found.gl_pathv[n], "-Writeback-"))
+			continue;
+		/* A connector's device link is its card (.../0000:00:02.0/drm/card1); the card's device
+		 * link is the PCI device the render node points at. Comparing the card itself never
+		 * matched, so Vulkan fell back to the last node, the AMD GPU of an Intel + AMD laptop,
+		 * and drew into Intel-tiled buffers as stripes (#233). */
+		char card[PATH_MAX], owner[PATH_MAX];
+		snprintf(card, sizeof card, "%s", found.gl_pathv[n]);
+		strcpy(strrchr(card, '/'), "/device");
+		connected = is_connected(found.gl_pathv[n]) && read_pci_path(card, owner) && !strcmp(owner, gpu);
+	}
+	globfree(&found);
+	return connected;
+}
+
+/* 1 when the GPU behind render node `minor` has a connected connector matching one of `patterns`. */
+static int drives_connector(int minor, const char *const *patterns, size_t count)
 {
 	char gpu[PATH_MAX], node[64];
 	snprintf(node, sizeof node, "/sys/class/drm/renderD%d", minor);
 	if (!read_pci_path(node, gpu))
 		return 0;
-	for (size_t i = 0; i < sizeof panel_status_patterns / sizeof *panel_status_patterns; i++) {
-		glob_t found;
-		if (glob(panel_status_patterns[i], 0, NULL, &found))
-			continue;
-		for (size_t n = 0; n < found.gl_pathc; n++) {
-			/* A connector's device link is its card (.../0000:00:02.0/drm/card1); the card's device
-			 * link is the PCI device the render node points at. Comparing the card itself never
-			 * matched, so Vulkan fell back to the last node, the AMD GPU of an Intel + AMD laptop,
-			 * and drew into Intel-tiled buffers as stripes (#233). */
-			char card[PATH_MAX], owner[PATH_MAX];
-			snprintf(card, sizeof card, "%s", found.gl_pathv[n]);
-			strcpy(strrchr(card, '/'), "/device");
-			if (is_connected(found.gl_pathv[n]) && read_pci_path(card, owner) && !strcmp(owner, gpu)) {
-				globfree(&found);
-				return 1;
-			}
-		}
-		globfree(&found);
-	}
+	for (size_t i = 0; i < count; i++)
+		if (has_connected_status(patterns[i], gpu))
+			return 1;
 	return 0;
 }
 
-/* The render node gralloc allocates on (minigbm's gbm_mesa driver, same rule): the GPU that drives the
- * laptop's panel, else the last render node. */
-static int first_minor_to_try(void)
+/* 1 when the GPU behind render node `minor` drives a connected panel of the laptop itself. */
+static int drives_panel(int minor)
+{
+	return drives_connector(minor, panel_status_patterns, sizeof panel_status_patterns / sizeof *panel_status_patterns);
+}
+
+/* 1 when the GPU behind render node `minor` drives a connected screen of any kind: a desktop's monitor. */
+static int drives_screen(int minor)
+{
+	static const char *const any_status[] = { "/sys/class/drm/card*-*/status" };
+	return drives_connector(minor, any_status, 1);
+}
+
+/* The minor of the render node pc-gpu-power.sh published at boot (vendor.pc.gpu.render_node), 0 when unset. */
+static int read_published_minor(void)
+{
+	char node[PROP_VALUE_MAX] = "";
+	int minor = 0;
+	if (__system_property_get("vendor.pc.gpu.render_node", node) <= 0)
+		return 0;
+	if (sscanf(node, "/dev/dri/renderD%d", &minor) != 1 || minor < 128 || minor > 135)
+		return 0;
+	return minor;
+}
+
+/* The last render node whose GPU `drives`, 0 when none does. */
+static int last_minor_that(int (*drives)(int))
 {
 	for (int minor = 135; minor >= 128; minor--)
-		if (drives_panel(minor))
+		if (drives(minor))
 			return minor;
-	return 135;
+	return 0;
+}
+
+/*
+ * The render node gralloc allocates on (minigbm's gbm_mesa driver, same rule): the GPU that drives the laptop's
+ * panel; else the node pc-gpu-power.sh published at boot, which Mesa's Vulkan lists alone; else the last GPU with a
+ * connected screen, as a desktop with its monitor on the Intel iGPU and nouveau registered last showed nothing on
+ * NVIDIA's node (#290); else the last render node. pc-vulkan-probe runs before the property is set and finds the
+ * same node by the screen.
+ */
+static int first_minor_to_try(void)
+{
+	int minor = last_minor_that(drives_panel);
+	if (!minor)
+		minor = read_published_minor();
+	if (!minor)
+		minor = last_minor_that(drives_screen);
+	return minor ? minor : 135;
 }
 
 struct vulkan_gpu {
@@ -177,10 +227,10 @@ struct vulkan_gpu {
 };
 
 /*
- * Starts at the GPU that drives the laptop's own panel (the last render node when none does) and walks the
- * render nodes down from there. gralloc follows the same rule, so Vulkan draws where the buffers are. On a
- * hybrid laptop with Intel on the panel and an AMD card beside it the last node is the AMD one, whose tiled
- * buffers the Intel display engine shows as bands (#192).
+ * Starts at the GPU that drives the laptop's own panel or, without one, a screen (first_minor_to_try; the last
+ * render node when none does) and walks the render nodes down from there. gralloc follows the same rule, so
+ * Vulkan draws where the buffers are. On a hybrid laptop with Intel on the panel and an AMD card beside it the
+ * last node is the AMD one, whose tiled buffers the Intel display engine shows as bands (#192).
  *
  * Walks the render nodes from the last one down: gralloc (minigbm's gbm_mesa driver) allocates every
  * buffer on the last render node, and the Vulkan GPU has to be the one that owns those buffers. With
