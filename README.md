@@ -2280,8 +2280,9 @@ tiann/KernelSU v3.3.2, built by `kernel/build_kernelsu.sh` and signed with the b
 is in every image as `/vendor/lib/modules/kernelsu.ko`, and pc-init loads it only when the kernel command line has
 `pc.ksu=1`: the GRUB entry "LineageOS (<place>), KernelSU" in the install's more options submenu, or "LineageOS
 (KernelSU)" on the live ISO. Install KernelSU's manager (upstream's APK, v3.3.2 or newer) to grant root and add modules.
-The main entry starts without it: if a KernelSU module stops the start, pick the main entry and remove the module in
-the manager. It is not built into the kernel because it patches the kernel's syscall path at load time, which takes
+The main entry always starts without it. If a KernelSU module stops the start, start the KernelSU entry again and
+press the volume down key three times or more while it starts (KernelSU's safe mode: modules off), then remove the
+module in the manager. It is not built into the kernel because it patches the kernel's syscall path at load time, which takes
 back a Spectre mitigation (branch history injection) while it is loaded. With KernelSU running, keep Settings > Root
 access off, so only KernelSU asks for root.
 
