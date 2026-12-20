@@ -1,0 +1,69 @@
+From: LineageOS for PCs (issue #458)
+Subject: [PATCH] ASoC: Intel: sof_es8336: release the headphone GPIO
+
+With the SOF_ES8336_HEADPHONE_GPIO quirk, probe requests a second GPIO
+from the codec device, "headphone-enable", next to "speakers-enable".
+Remove only puts the speakers GPIO, and so does the error path after a
+failed devm_snd_soc_register_card(), so the headphone GPIO stays
+requested once the machine driver is unbound or fails to register its
+card. A failure to get the headphone GPIO also leaks the speakers GPIO
+that was just requested.
+
+The GPIOs belong to the codec device, which stays bound, so the next
+probe of the machine driver finds the line still requested:
+gpiod_get_optional() returns -EBUSY, probe fails and no sound card
+appears until a reboot. This happens on every rebind of the card and
+when the quirk module parameter is changed between two loads, since
+the GPIO maps give the same ACPI GpioIo entries to the speakers and
+headphone pins in different orders.
+
+Put the headphone GPIO in remove and in every error path that runs
+after it was requested, and put the speakers GPIO when getting the
+headphone GPIO fails. gpiod_put() ignores a NULL descriptor, so this
+is fine when the quirk is not set and the optional GPIO is absent.
+
+Fixes: 6e1ff1459e00 ("ASoC: Intel: sof_es8336: support a separate gpio to control headphone")
+
+---
+ sound/soc/intel/boards/sof_es8336.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/sound/soc/intel/boards/sof_es8336.c b/sound/soc/intel/boards/sof_es8336.c
+--- a/sound/soc/intel/boards/sof_es8336.c
++++ b/sound/soc/intel/boards/sof_es8336.c
+@@ -770,7 +770,7 @@ static int sof_es8336_probe(struct platform_device *pdev)
+ 	if (IS_ERR(priv->gpio_headphone)) {
+ 		ret = dev_err_probe(dev, PTR_ERR(priv->gpio_headphone),
+ 				    "could not get headphone-enable GPIO\n");
+-		goto err_put_codec;
++		goto err_put_speakers;
+ 	}
+ 
+ 	INIT_LIST_HEAD(&priv->hdmi_pcm_list);
+@@ -786,13 +786,16 @@ static int sof_es8336_probe(struct platform_device *pdev)
+ 
+ 	ret = devm_snd_soc_register_card(dev, card);
+ 	if (ret) {
+-		gpiod_put(priv->gpio_speakers);
+ 		dev_err(dev, "snd_soc_register_card failed: %d\n", ret);
+-		goto err_put_codec;
++		goto err_put_gpios;
+ 	}
+ 	platform_set_drvdata(pdev, &sof_es8336_card);
+ 	return 0;
+ 
++err_put_gpios:
++	gpiod_put(priv->gpio_headphone);
++err_put_speakers:
++	gpiod_put(priv->gpio_speakers);
+ err_put_codec:
+ 	device_remove_software_node(priv->codec_dev);
+ 	put_device(codec_dev);
+@@ -805,6 +808,7 @@ static void sof_es8336_remove(struct platform_device *pdev)
+ 	struct sof_es8336_private *priv = snd_soc_card_get_drvdata(card);
+ 
+ 	cancel_delayed_work_sync(&priv->pcm_pop_work);
++	gpiod_put(priv->gpio_headphone);
+ 	gpiod_put(priv->gpio_speakers);
+ 	device_remove_software_node(priv->codec_dev);
+ 	put_device(priv->codec_dev);
