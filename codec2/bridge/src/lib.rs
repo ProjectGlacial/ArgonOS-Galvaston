@@ -103,6 +103,17 @@ pub struct Callbacks {
     release: unsafe extern "C" fn(*mut c_void, u64),
 }
 
+/// Sends the bridge's messages, and cros-codecs', to logcat under `pc_vadec`. The `log` crate drops
+/// every message until a logger is set, and nothing else in the service sets one: why a stream
+/// failed (#450) never reached the log. Called at each entry that starts work; only the first sets it.
+fn init_logging() {
+    android_logger::init_once(
+        android_logger::Config::default()
+            .with_tag("pc_vadec")
+            .with_max_level(log::LevelFilter::Info),
+    );
+}
+
 /// The ids of the buffers the decoder has dropped, told to the caller at the end of each call: a
 /// frame can be dropped deep inside the decoder, where calling out is not safe.
 type Dropped = Arc<Mutex<Vec<u64>>>;
@@ -597,6 +608,7 @@ pub unsafe extern "C" fn pc_vadec_query_caps(
     codec: i32,
     caps: *mut Caps,
 ) -> bool {
+    init_logging();
     // SAFETY: see above.
     let Some(caps) = (unsafe { caps.as_mut() }) else { return false };
     *caps = Caps::default();
@@ -625,6 +637,7 @@ pub unsafe extern "C" fn pc_vadec_open(
     codec: i32,
     callbacks: *const Callbacks,
 ) -> *mut Bridge {
+    init_logging();
     // SAFETY: see above.
     let (node, callbacks) = unsafe { (CStr::from_ptr(node), *callbacks) };
     let caps = query_caps(node, codec);
