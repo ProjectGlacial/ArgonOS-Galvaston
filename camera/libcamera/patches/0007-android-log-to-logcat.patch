@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Sun, 20 Dec 2026 09:12:15 -0400
+Subject: [PATCH] android: log to logcat
+
+libcamera logs to std::cerr unless LIBCAMERA_LOG_FILE says otherwise,
+and the stderr of the camera provider service goes nowhere, so nothing
+from the pipeline handlers, the IPA manager or the IPAs ever reached
+logcat (the IPU3 of the Surface Go, #426).
+
+Before its first log message, the HAL now sets LIBCAMERA_LOG_FILE to
+syslog, which bionic writes to logcat, and LIBCAMERA_LOG_LEVELS to
+warnings and errors from every category plus the information messages
+of the HAL, the camera manager, the IPA manager and proxy, and the IPU3
+pipeline and IPA. Values already set for the service are kept, and an
+isolated IPA proxy inherits them.
+---
+ src/android/camera3_hal.cpp | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/src/android/camera3_hal.cpp b/src/android/camera3_hal.cpp
+index a5ad237..ef47baa 100644
+--- a/src/android/camera3_hal.cpp
++++ b/src/android/camera3_hal.cpp
+@@ -5,6 +5,8 @@
+  * Android Camera HALv3 module
+  */
+ 
++#include <stdlib.h>
++
+ #include <hardware/camera_common.h>
+ 
+ #include <libcamera/base/log.h>
+@@ -58,6 +60,20 @@ static int hal_set_torch_mode([[maybe_unused]] const char *camera_id,
+  */
+ static int hal_init()
+ {
++	/*
++	 * libcamera logs to std::cerr unless told otherwise, and the stderr
++	 * of a camera provider service goes nowhere. Log to syslog, which
++	 * bionic writes to logcat, with warnings and errors from everything
++	 * and the information messages of the HAL, the IPA modules and the
++	 * IPU3 pipeline and IPA. LIBCAMERA_LOG_FILE and LIBCAMERA_LOG_LEVELS
++	 * set for the service still win. This runs before the first log
++	 * message, which reads them, and an isolated IPA proxy inherits them.
++	 */
++	setenv("LIBCAMERA_LOG_FILE", "syslog", 0);
++	setenv("LIBCAMERA_LOG_LEVELS",
++	       "*:WARN,HAL:INFO,Camera:INFO,IPAManager:INFO,IPAProxy:INFO,"
++	       "IPU3*:INFO,IPAIPU3:INFO", 0);
++
+ 	LOG(HAL, Info) << "Initialising Android camera HAL";
+ 
+ 	CameraHalManager::instance()->init();

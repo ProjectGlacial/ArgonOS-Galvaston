@@ -975,7 +975,8 @@ keeps, and the boot's log folder gets `pm-trace.on`. On the next boot the kernel
 `<bus> <device>: hash matches` for built-in devices), and `pc-wakeup.sh` at `sys.boot_completed` writes
 `boot-2/pm-trace.txt` (in the Diagnostics zip) and the same lines to logcat as `pc-pm-trace`: whether that boot's last
 logged sleep step was `PM: suspend entry` with no `PM: suspend exit` after it (it stopped in that sleep or wake) or
-the sleep finished (then the hash is that wake's last step and names no fault), the kernel's lines from
+the sleep finished (then the hash is that wake's last step and names no fault; the kernel's own log of that boot
+decides when it is there, logcat's copy otherwise), the kernel's lines from
 `boot-1/kernel.txt`, and the drivers in `/sys/power/pm_trace_dev_match` (it also covers modules, loaded after the
 kernel's own check). The source line tells whether the device was inside its callback (the line of `TRACE_DEVICE`) or had
 finished it (the line of `TRACE_RESUME(error)`/`TRACE_SUSPEND(error)`: the hang came after it). Only while the trace was
@@ -1414,7 +1415,10 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   libcamera leaves (the front OV5693 flips in the sensor, the rear OV13858 has no flips and reports 180), an `aosp`
   platform allocates and maps buffers through libui's gralloc, every Android stream (preview, YUV, JPEG) is made in
   software from the software ISP's RGB (or a greyscale sensor's R8/R10), and cameras load without a
-  `camera_hal.yaml` entry. `kernel/patches/0031` reports the OV13858 upside down and starts the OV5693 with both
+  `camera_hal.yaml` entry. libcamera logs to logcat (tag `android.hardware.camera.provider-service.lineage`, from
+  `camera/libcamera/patches/0007`): warnings and errors from everything, information from the HAL, the camera
+  manager, the IPA manager and proxy, and the IPU3 pipeline and IPA; `setenv LIBCAMERA_LOG_LEVELS` or
+  `LIBCAMERA_LOG_FILE` on the service still win. `kernel/patches/0031` reports the OV13858 upside down and starts the OV5693 with both
   flips on. Software ISP tuning: `camera/libcamera/ipa/softisp`. `libcamera-cam` (libcamera's `cam`) is in
   `/vendor/bin` for tests from a root shell with `stop vendor.camera.provider`. Building it needs python3 with
   jinja2, ply and yaml, and openssl, on the build machine.
@@ -1426,7 +1430,10 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   it stays out): the TPS68470 PMIC passes I2C on to the devices wired behind it (daisy chain), the rear camera's
   focus motor (DW9719) waits for its supply before it is probed (a focus motor that never probes keeps the CIO2
   from registering any camera), and the OV8865 programs its mode when the stream starts, since the focus motor
-  keeps it powered.
+  keeps it powered. The IPU3 IPA's autofocus follows `AfMode` (`camera/libcamera/patches/0008`): manual is the
+  default and what Android's AF off gets, so the lens stays put (at 1 m, or at `LensPosition`); auto scans once per
+  `AfTrigger`; continuous keeps scanning as before. The HAL still reports only AF off. `LensPosition` maps linearly
+  onto the 1024 VCM steps (0 is infinity, the last step 10 cm) until lenses get a calibration.
 - **FaceTime HD camera (MacBooks)**: the Broadcom 1570 PCIe camera (`14e4:1570`) of 2012 to 2017 MacBooks has no USB
   or UVC side, so it needs [patjak's `facetimehd`](https://github.com/patjak/facetimehd) (GPL-2.0, our fork [mateusseiboth/facetimehd](https://github.com/mateusseiboth/facetimehd)), built out of tree
   by `kernel/build_facetimehd.sh` (the commit is pinned in the script; it compiles unchanged against 7.2) and
@@ -1614,7 +1621,7 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   wins over `androidboot.pc.mem_sleep=`. While the PC sleeps with S3, runtime PM leaves PCI bridges, LPSS, SMBus and the PMC awake
   (`DeviceTuning`), and a USB controller that sleeps on battery keeps `power/wakeup` `enabled`. A closed lid keeps a docked laptop awake. With the lid closed and a monitor connected the monitor becomes the default display and the built-in panel turns off (new apps open on the monitor); `rootdir/device_state_configuration.xml` (installed in `/vendor/etc/devicestate/`) declares the DOCKED, LID_CLOSED and LID_OPEN device states for it, with `change_default_display_lid_closed` turned on in `vendor/pc/ui` (#279). A PC whose lid switch never reports stays in LID_OPEN. A wake alarm
   (the lock screen's lock after timeout, a sync) wakes the PC without turning the screen on: the power button's
-  `KEY_WAKEUP` after a resume goes out only when something else than the clock woke it (`kernel/patches/0016-*`). The firmware's ACPI companion of a device (`device:44` in `dmesg | grep "woken by"`) counts only when that device may wake the PC (`0038-*`, #286); the log names the device behind it. The charger's and the battery's wakeup events never count (an HP ZBook Studio G5 notifies the charger on every resume), and a suspend aborted before the PC slept (`PM: Wakeup pending, aborting suspend`) sends no `KEY_WAKEUP` unless the power button was pressed (`0067-*`).
+  `KEY_WAKEUP` after a resume goes out only when something else than the clock woke it (`kernel/patches/0016-*`). The firmware's ACPI companion of a device (`device:44` in `dmesg | grep "woken by"`) counts only when that device may wake the PC (`0038-*`, #286); the log names the device behind it. The charger's and the battery's wakeup events never count (an HP ZBook Studio G5 notifies the charger on every resume), and a suspend aborted before the PC slept (`PM: Wakeup pending, aborting suspend`) sends no `KEY_WAKEUP` unless the power button was pressed (`0067-*`). A Realtek PCIe card reader no longer aborts a suspend with `PM: active wakeup source: mmc0` when it is woken during the suspend itself (`0068-*`, from linux-next, #426).
   When the lid, the power button or a sleep key sleeps the PC, it goes into deep doze at once, also on the charger
   (`config_pcDeepIdleOnUserSleep` in `vendor/pc/ui`, read by `DeviceIdleController` in our `frameworks/base`), so
   apps' wake alarms wait for the doze maintenance windows (the first after 1 hour, then 2, 4 and at most 6 hours
