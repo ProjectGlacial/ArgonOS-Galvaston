@@ -1,0 +1,136 @@
+From f0ca133340d1da8f801aa5ca2a96f933fdc2f20d Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Sun, 20 Dec 2026 14:10:28 -0400
+Subject: [PATCH] gd: Read LE buffer size V2 only on an ISO controller
+
+An Intel Wireless-AC 9560 (USB 8087:0aaa, Bluetooth 5.1, no ISO) lists
+LE Read Buffer Size V2 among its supported commands (octet 41 bit 5)
+but answers it with a Command Status "Unknown HCI Command". The
+controller module sent V2 whenever that bit was set; the HCI layer
+hands the failed status to the handler as a Command Complete with only
+the status, and the V2 handler asserted on the invalid view. Bluetooth
+crashed in gd_stack_thread at every start and stayed off (issue #464).
+
+- Send V2 only when the controller also has an ISO feature (CIS central
+  or peripheral, ISO broadcaster or synchronized receiver), as Linux
+  does in hci_sync.c. Without ISO there are no ISO buffers to read, and
+  V1 gives the LE buffers. The LE features are read before this point.
+- If V2 still comes back invalid or failed, log a warning and read the
+  sizes with V1 instead of aborting.
+- Start() waits for the LE buffer size read, so the V1 queued by the V2
+  handler is answered before Start() returns.
+
+Change-Id: If87b00c3f2473b81ab93cf84e7193c4114eac78f
+---
+ system/gd/hci/controller_impl.cc | 65 ++++++++++++++++++++++++++------
+ 1 file changed, 53 insertions(+), 12 deletions(-)
+
+diff --git a/system/gd/hci/controller_impl.cc b/system/gd/hci/controller_impl.cc
+index d5e9ed8..63b9037 100644
+--- a/system/gd/hci/controller_impl.cc
++++ b/system/gd/hci/controller_impl.cc
+@@ -133,14 +133,13 @@ struct ControllerImpl::impl {
+     }
+ 
+     // Without LE, le_buffer_size_ stays zero and all ACL buffers stay with BR/EDR.
+-    if (le_supported && is_supported(OpCode::LE_READ_BUFFER_SIZE_V2)) {
+-      hci_->EnqueueCommand(
+-              LeReadBufferSizeV2Builder::Create(),
+-              handler_->BindOnceOn(this, &ControllerImpl::impl::le_read_buffer_size_v2_handler));
+-    } else if (le_supported) {
+-      hci_->EnqueueCommand(
+-              LeReadBufferSizeV1Builder::Create(),
+-              handler_->BindOnceOn(this, &ControllerImpl::impl::le_read_buffer_size_handler));
++    if (le_supported) {
++      // Wait for the LE buffer sizes: when the controller refuses V2, the V2 handler queues V1, and
++      // that answer must be in before Start() returns.
++      std::promise<void> le_buffer_promise;
++      auto le_buffer_future = le_buffer_promise.get_future();
++      read_le_buffer_size(std::move(le_buffer_promise));
++      le_buffer_future.wait();
+     }
+ 
+     if (is_supported(OpCode::READ_LOCAL_SUPPORTED_CODECS_V1)) {
+@@ -425,7 +424,36 @@ struct ControllerImpl::impl {
+     promise.set_value();
+   }
+ 
+-  void le_read_buffer_size_handler(CommandCompleteView view) {
++  // LE Read Buffer Size V2 only on a controller with an ISO feature, as Linux does (hci_sync.c):
++  // an Intel Wireless-AC 9560 (8087:0aaa, no ISO) lists V2 among its commands but answers it with
++  // Unknown HCI Command (#464).
++  bool supports_le_read_buffer_size_v2() {
++    const bool iso_capable = module_.SupportsBleConnectedIsochronousStreamCentral() ||
++                             module_.SupportsBleConnectedIsochronousStreamPeripheral() ||
++                             module_.SupportsBleIsochronousBroadcaster() ||
++                             module_.SupportsBleSynchronizedReceiver();
++    return iso_capable && is_supported(OpCode::LE_READ_BUFFER_SIZE_V2);
++  }
++
++  void read_le_buffer_size(std::promise<void> promise) {
++    if (supports_le_read_buffer_size_v2()) {
++      hci_->EnqueueCommand(
++              LeReadBufferSizeV2Builder::Create(),
++              handler_->BindOnceOn(this, &ControllerImpl::impl::le_read_buffer_size_v2_handler,
++                                   std::move(promise)));
++      return;
++    }
++    read_le_buffer_size_v1(std::move(promise));
++  }
++
++  void read_le_buffer_size_v1(std::promise<void> promise) {
++    hci_->EnqueueCommand(
++            LeReadBufferSizeV1Builder::Create(),
++            handler_->BindOnceOn(this, &ControllerImpl::impl::le_read_buffer_size_handler,
++                                 std::move(promise)));
++  }
++
++  void le_read_buffer_size_handler(std::promise<void> promise, CommandCompleteView view) {
+     auto complete_view = LeReadBufferSizeV1CompleteView::Create(view);
+     log::assert_that(complete_view.IsValid(), "Complete view is invalid");
+     ErrorCode status = complete_view.GetStatus();
+@@ -440,6 +468,7 @@ struct ControllerImpl::impl {
+       acl_buffers_ -= le_buffer_size_.total_num_le_packets_;
+       le_buffer_size_.le_data_packet_length_ = acl_buffer_length_;
+     }
++    promise.set_value();
+   }
+ 
+   void read_local_supported_codecs_v1_handler(CommandCompleteView view) {
+@@ -458,11 +487,22 @@ struct ControllerImpl::impl {
+     log::assert_that(status == ErrorCode::SUCCESS, "Status {}", ErrorCodeText(status));
+   }
+ 
+-  void le_read_buffer_size_v2_handler(CommandCompleteView view) {
++  void le_read_buffer_size_v2_handler(std::promise<void> promise, CommandCompleteView view) {
+     auto complete_view = LeReadBufferSizeV2CompleteView::Create(view);
+-    log::assert_that(complete_view.IsValid(), "Complete view is invalid");
++    // A refused V2 comes back from the HCI layer as a Command Complete with only the status, which
++    // is not a valid V2 view. Every LE controller has V1, so read the sizes with it instead.
++    if (!complete_view.IsValid()) {
++      log::warn("LE_READ_BUFFER_SIZE_V2 returned no buffer sizes, using LE_READ_BUFFER_SIZE_V1");
++      read_le_buffer_size_v1(std::move(promise));
++      return;
++    }
+     ErrorCode status = complete_view.GetStatus();
+-    log::assert_that(status == ErrorCode::SUCCESS, "Status {}", ErrorCodeText(status));
++    if (status != ErrorCode::SUCCESS) {
++      log::warn("LE_READ_BUFFER_SIZE_V2 failed with {}, using LE_READ_BUFFER_SIZE_V1",
++                ErrorCodeText(status));
++      read_le_buffer_size_v1(std::move(promise));
++      return;
++    }
+     le_buffer_size_ = complete_view.GetLeBufferSize();
+     iso_buffer_size_ = complete_view.GetIsoBufferSize();
+ 
+@@ -474,6 +514,7 @@ struct ControllerImpl::impl {
+       acl_buffers_ -= le_buffer_size_.total_num_le_packets_;
+       le_buffer_size_.le_data_packet_length_ = acl_buffer_length_;
+     }
++    promise.set_value();
+   }
+ 
+   void le_set_host_feature_handler(CommandCompleteView view) {
+-- 
+2.56.1
+

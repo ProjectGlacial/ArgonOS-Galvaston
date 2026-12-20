@@ -1221,6 +1221,12 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   at 100% the controller never ran the Classic inquiry, which ended after 12.8 s with no result while LE
   devices showed ([#167](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/167), not confirmed
   yet; `patches/packages/modules/Bluetooth/0003`).
+  The stack asks for LE Read Buffer Size V2 only when the controller has an ISO feature (CIS, ISO broadcaster
+  or synchronized receiver), as Linux does; otherwise it reads V1. An Intel Wireless-AC 9560 (USB 8087:0aaa,
+  no ISO) lists V2 among its commands but refuses it, and the Bluetooth process crashed at every start and
+  stayed off. A V2 answer that still fails now falls back to V1 instead of aborting
+  ([#464](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/464), not confirmed yet;
+  `patches/packages/modules/Bluetooth/0006`).
 - **Samsung Galaxy Book 12 (SM-W720)** ([#154](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/154), 🔧 not
   confirmed on the PC yet):
   - Speakers: the ALC298 has two smart amplifiers on the codec's I2C bus that none of the other Samsung fixups
