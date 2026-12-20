@@ -1413,7 +1413,10 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   libcamera leaves (the front OV5693 flips in the sensor, the rear OV13858 has no flips and reports 180), an `aosp`
   platform allocates and maps buffers through libui's gralloc, every Android stream (preview, YUV, JPEG) is made in
   software from the software ISP's RGB (or a greyscale sensor's R8/R10), and cameras load without a
-  `camera_hal.yaml` entry. `kernel/patches/0031` reports the OV13858 upside down and starts the OV5693 with both
+  `camera_hal.yaml` entry. libcamera logs to logcat (tag `android.hardware.camera.provider-service.lineage`, from
+  `camera/libcamera/patches/0007`): warnings and errors from everything, information from the HAL, the camera
+  manager, the IPA manager and proxy, and the IPU3 pipeline and IPA; `setenv LIBCAMERA_LOG_LEVELS` or
+  `LIBCAMERA_LOG_FILE` on the service still win. `kernel/patches/0031` reports the OV13858 upside down and starts the OV5693 with both
   flips on. Software ISP tuning: `camera/libcamera/ipa/softisp`. `libcamera-cam` (libcamera's `cam`) is in
   `/vendor/bin` for tests from a root shell with `stop vendor.camera.provider`. Building it needs python3 with
   jinja2, ply and yaml, and openssl, on the build machine.
