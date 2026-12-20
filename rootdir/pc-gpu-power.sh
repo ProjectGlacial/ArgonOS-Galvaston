@@ -28,6 +28,7 @@ render_on_panel_gpu() {
         tries=$((tries - 1))
         [ $tries -gt 0 ] && sleep 0.5
     done
+    [ $tries -gt 0 ] || publish_screen_render_node
 }
 
 # The render node of the GPU that drives the panel. With two GPUs of one driver (AMD iGPU + AMD dGPU) the driver name
@@ -40,6 +41,26 @@ publish_render_node() {
         log "render node of the panel's GPU: /dev/dri/$(basename "$node")"
         return 0
     done
+}
+
+# Without a panel (a desktop) the GPU with a connected monitor draws, the one minigbm allocates on: with the monitor on
+# the Intel iGPU and nouveau registered last, everything was drawn on NVIDIA into buffers i915 cannot show, and the
+# screen stayed black (#290). Of several such GPUs the last render node, as minigbm takes. One render node: no choice.
+publish_screen_render_node() {
+    set -- /sys/class/drm/renderD*
+    [ $# -ge 2 ] || return 0
+    chosen=
+    for node in "$@"; do
+        gpu=$(readlink -f "$node/device")
+        for status in /sys/class/drm/card*-*/status; do
+            case "$status" in *-Writeback-*) continue ;; esac
+            [ "$(cat "$status" 2>/dev/null)" = connected ] || continue
+            [ "$(readlink -f "${status%/status}/device/device")" = "$gpu" ] && chosen=$node
+        done
+    done
+    [ -n "$chosen" ] || return 0
+    setprop vendor.pc.gpu.render_node "/dev/dri/$(basename "$chosen")"
+    log "render node of the screen's GPU: /dev/dri/$(basename "$chosen")"
 }
 
 render_on_connected_panel() {
