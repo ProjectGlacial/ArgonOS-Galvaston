@@ -1595,6 +1595,11 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   Settings > Connected devices > External displays shows the **Mirror built-in display** switch on every tab, the
   built-in one and each external display (`Settings.Secure.mirror_built_in_display`, global). The display manager
   switches extend and mirror while the cable stays in; mirrored output keeps the aspect ratio (letterbox) (#242).
+  Extended displays stand **side by side**: each new display goes to the right of the rightmost one, aligned at the
+  top, left to right in the order they are connected (Android puts the second one above the first). The pointer and
+  dragged windows cross through the right edge (`DisplayTopology.addDisplay` in frameworks/base). An arrangement
+  moved in Settings > Connected devices > External displays is saved for that set of monitors and wins the next
+  time they are connected.
   Settings > Display > **Use only the external display** (`persist.sys.pc.display.external_only`) turns the built-in
   screen off: when `drm_hwcomposer` starts with a monitor connected it does not attach the built-in panel (it turns
   it off), so the monitor is the primary display, with its own size and touch screen. It applies at the next restart,
