@@ -182,6 +182,7 @@ on post-fs-data
     mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
     exec - root root -- /system/bin/sh /vendor/bin/pc-bootlog.sh /metadata/pc-logs
     start pc_bootlog
+    start pc_medialog
     # The Clock never starts on the other clock's database when the google-apps add-on comes or goes (#409):
     # after init.rc's init_user0 (every user's device-encrypted keys), before any app.
     exec - root root -- /system/bin/sh /vendor/bin/pc-clock-data.sh
@@ -191,6 +192,14 @@ on post-fs-data
 # file, 4 files a boot, the last three boots (pc-bootlog.sh, which also lets the Diagnostics app read them:
 # hence the umask).
 service pc_bootlog /system/bin/sh -c "umask 027; exec logcat -b all -v threadtime -f /metadata/pc-logs/boot-1/logcat.txt -r 4096 -n 3"
+    user root
+    group root log
+    oneshot
+    disabled
+
+# The video decoders' own lines, apart (media.txt, 1 MB a file, 2 files a boot): an app that crashes over and
+# over fills the 16 MB of logcat.txt in a couple of minutes, and a video that failed before that was lost (#450).
+service pc_medialog /system/bin/sh -c "umask 027; exec logcat -b main -v threadtime -f /metadata/pc-logs/boot-1/media.txt -r 1024 -n 1 PcDecoder:V PcDecoderInterface:V PcComponentStore:V PcComponentBase:V PcProber:V PcOutputBlocks:V PcInputFrames:V PcPackageBlocklist:V PcEncoder:V PcEncoderInterface:V pc_vadec:V pc_vaenc:V android.hardware.media.c2-service.pc:V CCodec:V CCodecConfig:V CCodecBufferChannel:V Codec2Client:V MediaCodec:V MediaCodecList:V mpv:V *:S"
     user root
     group root log
     oneshot

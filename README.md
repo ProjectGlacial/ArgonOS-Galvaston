@@ -337,7 +337,8 @@ keeps the previous system behind the GRUB entry "previous system". The format is
     install-<id>.id   written by the installer; GRUB and pc-init find the folder by it
     addons/           add-on images laid over the system (see Google services)
     patches/          patch images for one build, written by System updates
-    metadata/pc-logs/ logs of the last three boots: boot-1 is the latest (kernel.txt, logcat.txt);
+    metadata/pc-logs/ logs of the last three boots: boot-1 is the latest (kernel.txt, logcat.txt,
+                      media.txt with the video decoders' lines);
                       after a kernel panic, the crashed boot's pstore/ holds its last kernel messages
                       (efi_pstore is on; the next boot copies it and frees the firmware's variables);
                       acpi/ holds the firmware's DSDT and SSDTs
@@ -659,7 +660,9 @@ The model and the drawing (`bootlog_model.*`, `bootlog_render.*`) have no Androi
 
 The logs of the last three boots are in `metadata/pc-logs/boot-N/` of the install folder (`pc-init` writes
 the kernel log from the start, `logcat -b all` follows from `post-fs-data`), readable from the PC's other
-system, so a boot that never reaches the screen is still logged. They belong to the `system` group, so
+system, so a boot that never reaches the screen is still logged. `media.txt` keeps the video decoders' lines (the
+Codec2 service, `pc_vadec`, MediaCodec, mpv) apart, so an app that crashes in a loop and fills `logcat.txt` does not push
+them out. They belong to the `system` group, so
 **Diagnostics > Logs > Save logs** puts them in its zip (`boots/`), after the next good start. A kernel panic shows
 the "pc" screen (`kernel/patches/0007`: the reason in plain words, the function it happened in, the process, the
 computer, the last kernel messages in colors and a capybara in ASCII when there is room) and is kept: `efi_pstore` is on, and the next boot copies `/sys/fs/pstore` to the
