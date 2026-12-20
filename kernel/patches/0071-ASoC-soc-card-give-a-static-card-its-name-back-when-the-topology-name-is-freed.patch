@@ -1,0 +1,96 @@
+From: LineageOS for PCs (issue #458)
+Subject: [PATCH] ASoC: soc-card: give a static card its name back when the topology name is freed
+
+Since commit ec4489c43efe ("ASoC: soc-card: add
+snd_soc_card_set_topology_name()") the "sof-<name>" topology name is
+allocated with devm_kasprintf() on card->dev, stored in
+card->topology_shortname, and card->name is pointed at it.
+
+Most machine drivers that run on SOF (sof_es8336, the other Intel
+boards, the AMD and MediaTek SOF machines, sof-nocodec) register a
+static struct snd_soc_card, which outlives the resources of the device
+that registered it. When those resources are released, because the
+probe failed after the card was bound, or the machine device was
+unbound or removed (driver unbind, module reload, SOF removing and
+adding the machine device again), the string is freed but the static
+card keeps both pointers. The next probe does not allocate a new name,
+since topology_shortname is already set, and binds the card with
+whatever now sits in that memory: on a Bmax Y11 Plus (Jasper Lake,
+ESSX8336) the card name and id came up as leftovers such as
+"iDisp3_Pin" and "ehdaudio0D2". UCM matches profiles by card name, so
+userspace then finds no profile until the next boot.
+
+Commit 50c5d7f3a9b4 ("ASoC: mediatek: Don't keep a freed topology name
+in the static card") fixed this for the MediaTek machines only, and the
+review of that patch asked for the fix to live in the core.
+
+Allocate the name with a devres of its own that also remembers the
+card's own name, and give that name back and clear topology_shortname
+when the devres is released. The card is unregistered before (its
+devres is newer, or the driver unregisters it in remove()), so nothing
+uses the name afterwards, and the next probe builds "sof-<name>" again
+from the card's own name instead of from freed memory or from
+"sof-<name>". If the allocation fails, the card keeps its own name
+instead of getting a NULL one.
+
+Fixes: ec4489c43efe ("ASoC: soc-card: add snd_soc_card_set_topology_name()")
+---
+ sound/soc/soc-card.c | 39 ++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 36 insertions(+), 3 deletions(-)
+
+diff --git a/sound/soc/soc-card.c b/sound/soc/soc-card.c
+--- a/sound/soc/soc-card.c
++++ b/sound/soc/soc-card.c
+@@ -247,14 +247,47 @@ void snd_soc_card_remove_dai_link(struct snd_soc_card *card,
+ }
+ EXPORT_SYMBOL_GPL(snd_soc_card_remove_dai_link);
+ 
++/*
++ * The topology name is a resource of card->dev, but the card is often a static
++ * structure that outlives the device's resources. When they are released, give
++ * the card its own name back, so that the next probe neither uses the freed
++ * string nor adds the prefix twice.
++ */
++struct soc_card_topology_name {
++	struct snd_soc_card *card;
++	const char *name;
++	char shortname[];
++};
++
++static void soc_card_topology_name_release(struct device *dev, void *res)
++{
++	struct soc_card_topology_name *tn = res;
++
++	tn->card->name = tn->name;
++	tn->card->topology_shortname = NULL;
++}
++
+ void snd_soc_card_set_topology_name(struct snd_soc_card *card, const char *prefix)
+ {
++	struct soc_card_topology_name *tn;
++	int len;
++
+ 	if (!prefix || !card->name)
+ 		return;
+ 
+-	if (!card->topology_shortname)
+-		card->topology_shortname = devm_kasprintf(card->dev, GFP_KERNEL,
+-							  "%s-%s", prefix, card->name);
++	if (!card->topology_shortname) {
++		len = snprintf(NULL, 0, "%s-%s", prefix, card->name) + 1;
++		tn = devres_alloc(soc_card_topology_name_release,
++				  struct_size(tn, shortname, len), GFP_KERNEL);
++		if (!tn)
++			return;
++
++		tn->card = card;
++		tn->name = card->name;
++		snprintf(tn->shortname, len, "%s-%s", prefix, card->name);
++		card->topology_shortname = tn->shortname;
++		devres_add(card->dev, tn);
++	}
+ 
+ 	card->name = card->topology_shortname;
+ }
+-- 
+2.50.0
