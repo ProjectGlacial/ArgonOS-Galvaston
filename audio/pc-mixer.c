@@ -581,6 +581,26 @@ static const unsigned char RT5650_SPEAKER_HWEQ[] = {
 	1, 200, 0, 75, 1, 201, 31, 180, 0, 177, 51, 224,
 };
 
+/*
+ * The ES8316/ES8336 levels on every card with that codec, SST (bytcht_es8316) and SOF (sof-essx8336, #458)
+ * alike: after its hardware reset the codec keeps its own defaults, and pc-mixer set these levels only on SST
+ * cards, so a Jasper Lake ES8336 played with whatever the reset left.
+ */
+static void set_es8316(struct mixer *mixer)
+{
+	if (!has_ctl(mixer, "Left Headphone Mixer Left DAC Switch"))
+		return;
+	for (unsigned i = 0; i < mixer_get_num_ctls(mixer); i++) {
+		struct mixer_ctl *ctl = mixer_get_ctl(mixer, i);
+		const char *name = mixer_ctl_get_name(ctl);
+		if (!name)
+			continue;
+		for (size_t j = 0; j < sizeof ES8316_LEVELS / sizeof *ES8316_LEVELS; j++)
+			if (!strcmp(name, ES8316_LEVELS[j].name))
+				set_value(ctl, name, ES8316_LEVELS[j].value);
+	}
+}
+
 static void set_sst(struct mixer *mixer)
 {
 	if (!has_sst(mixer))
@@ -594,9 +614,6 @@ static void set_sst(struct mixer *mixer)
 		for (size_t j = 0; j < sizeof SST_ROUTES / sizeof *SST_ROUTES; j++)
 			if (ends_with(name, SST_ROUTES[j].name))
 				set_value(ctl, name, SST_ROUTES[j].value);
-		for (size_t j = 0; j < sizeof ES8316_LEVELS / sizeof *ES8316_LEVELS; j++)
-			if (!strcmp(name, ES8316_LEVELS[j].name))
-				set_value(ctl, name, ES8316_LEVELS[j].value);
 		for (size_t j = 0; j < sizeof NAU8824_LEVELS / sizeof *NAU8824_LEVELS; j++)
 			if (!strcmp(name, NAU8824_LEVELS[j].name))
 				set_value(ctl, name, NAU8824_LEVELS[j].value);
@@ -946,6 +963,7 @@ int main(int argc, char **argv)
 	set_acp5x(mixer);
 	check_acp5x_dsps(mixer, card);
 	set_sst(mixer);
+	set_es8316(mixer);
 	if (!touched)
 		set_by_suffix(mixer);
 	printf("%u controls\n", mixer_get_num_ctls(mixer));
