@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The Google apps edition's framework values, the ones a Googlebook has: Google's Viewer edits shared images (the
-     share sheet's "Edit") and Digital Wellbeing holds the system wellbeing role (Settings shows its entry, #357). -->
+     share sheet's "Edit"), Digital Wellbeing holds the system wellbeing role (Settings shows its entry, #357), and
+     Google's supervision app holds the system supervision role with Play services' Kids receiver as the supervision
+     profile owner, so Family Link can supervise a child account (#445). The microG edition leaves the last two empty,
+     as AOSP does: it has no supervision app. -->
 <resources>
     <string name="config_preferredSystemImageEditor" translatable="false">com.google.android.desktop.backpack.client/com.google.android.desktop.backpack.client.app.gateway</string>
     <string name="config_systemImageEditor" translatable="false">com.google.android.desktop.backpack.client/com.google.android.desktop.backpack.client.app.gateway</string>
     <string name="config_systemWellbeing" translatable="false">com.google.android.apps.wellbeing</string>
+    <string name="config_systemSupervision" translatable="false">com.google.android.gms.supervision</string>
+    <string name="config_defaultSupervisionProfileOwnerComponent" translatable="false">com.google.android.gms/.kids.account.receiver.ProfileOwnerReceiver</string>
 </resources>

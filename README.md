@@ -2744,6 +2744,16 @@ The Google apps edition also takes the Googlebook's Digital Wellbeing (`com.goog
 in Google's `privapp-permissions-google-p.xml`, and `PcGoogleViewerFrameworkOverlay` sets `config_systemWellbeing`, so
 it holds the system wellbeing role and Settings shows "Digital Wellbeing & parental controls" (a tile the app injects
 under Security & privacy). It needs Google Play services: the microG edition has no Digital Wellbeing.
+For Family Link it also takes the Googlebook's supervision app (`com.google.android.gms.supervision`,
+`KidsSupervisionStub.apk` in `/product/priv-app`, #445), whose privileged permissions are in the same
+`privapp-permissions-google-p.xml`. `PcGoogleViewerFrameworkOverlay` sets the two values a Googlebook sets:
+`config_systemSupervision` (that app holds the `SYSTEM_SUPERVISION` role, which only a system app may hold, and
+AppBindingService binds its supervision service) and `config_defaultSupervisionProfileOwnerComponent`
+(`com.google.android.gms/.kids.account.receiver.ProfileOwnerReceiver`). After a person is set up, DevicePolicyManager
+accepts only that component or the supervision app as profile owner, and SupervisionService turns supervision on
+for either of them. With both empty, as on
+microG and AOSP, a child account stalls on "Setting up supervision". The Family Link app the Play Store installs is
+a plain user app on a Googlebook too and needs nothing more.
 
 Android never asks which app to use there. Calendar, calculator, clock and gallery have one app each. For files,
 the Googlebook's `preferred-apps/google-desktop.xml` makes Viewer the default for images, video, audio and PDF and
