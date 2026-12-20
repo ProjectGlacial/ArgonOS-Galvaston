@@ -974,7 +974,8 @@ keeps, and the boot's log folder gets `pm-trace.on`. On the next boot the kernel
 `<bus> <device>: hash matches` for built-in devices), and `pc-wakeup.sh` at `sys.boot_completed` writes
 `boot-2/pm-trace.txt` (in the Diagnostics zip) and the same lines to logcat as `pc-pm-trace`: whether that boot's last
 logged sleep step was `PM: suspend entry` with no `PM: suspend exit` after it (it stopped in that sleep or wake) or
-the sleep finished (then the hash is that wake's last step and names no fault), the kernel's lines from
+the sleep finished (then the hash is that wake's last step and names no fault; the kernel's own log of that boot
+decides when it is there, logcat's copy otherwise), the kernel's lines from
 `boot-1/kernel.txt`, and the drivers in `/sys/power/pm_trace_dev_match` (it also covers modules, loaded after the
 kernel's own check). The source line tells whether the device was inside its callback (the line of `TRACE_DEVICE`) or had
 finished it (the line of `TRACE_RESUME(error)`/`TRACE_SUSPEND(error)`: the hang came after it). Only while the trace was

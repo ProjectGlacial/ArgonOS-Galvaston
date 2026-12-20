@@ -85,18 +85,23 @@ watch_clock() {
 # folder (pm-trace.txt, in the Diagnostics zip) and into the log. That boot hung in a sleep or wake when its last
 # "PM: suspend entry" has no "PM: suspend exit" after it; after a wake that finished, the RTC still holds the hash of
 # that wake's last step, which names no fault. kernel.txt counts only when pc-init did not stop it at 4 MB.
-read_last_sleep_step() {
-    grep -h 'PM *: suspend e[nx]' $(ls -r "$1"/logcat.txt* 2>/dev/null) </dev/null 2>/dev/null | tail -n 1
-    [ "$(wc -c < "$1/kernel.txt" 2>/dev/null)" -lt 4194304 ] 2>/dev/null &&
-        grep -h 'PM *: suspend e[nx]' "$1/kernel.txt" 2>/dev/null | tail -n 1
+# Only the newest step decides: the kernel's own log, which logcat's copy of the kernel lines can trail behind
+# (#426: logcat ended on an entry, the kernel on the exit after it). Our own lines quote earlier reports and
+# never count.
+last_sleep_step() {
+    grep -h 'PM *: suspend e[nx]' "$@" </dev/null 2>/dev/null | grep -v pc-pm-trace | tail -n 1
 }
 report_pm_trace() {
     hung=$LOGS/boot-2
     [ -e "$hung/$PM_TRACE_MARK" ] || return 0
     rm -f "$hung/$PM_TRACE_MARK"
-    steps=$(read_last_sleep_step "$hung")
+    logcat_step=$(last_sleep_step $(ls -r "$hung"/logcat.txt* 2>/dev/null))
+    kernel_step=
+    [ "$(wc -c 2>/dev/null < "$hung/kernel.txt")" -lt 4194304 ] 2>/dev/null &&
+        kernel_step=$(last_sleep_step "$hung/kernel.txt")
+    steps=$(printf '%s\n%s' "$logcat_step" "$kernel_step" | grep .)
     verdict="the last sleep finished: the hash below is from that wake's last step and names no fault"
-    case $steps in *entry*)
+    case ${kernel_step:-$logcat_step} in *entry*)
         verdict="the PC stopped during a sleep or a wake: the last device the kernel worked on is named below" ;;
     esac
     rtc=$(grep -hE 'Magic number|hash matches' "$LOGS/boot-1/kernel.txt" 2>/dev/null)
