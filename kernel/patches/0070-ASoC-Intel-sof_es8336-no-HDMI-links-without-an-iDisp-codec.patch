@@ -1,0 +1,136 @@
+From: LineageOS for PCs (issue #458)
+Subject: [PATCH] ASoC: Intel: sof_es8336: use the dummy codec for iDisp links without an iDisp codec
+
+The topology always has the three iDisp links, and sof_es8336 always
+gives them the "ehdaudio0D2" codec. When the iDisp codec is missing,
+the card never registers: ASoC waits for a component that will not
+show up, and the ES8336 speaker, headphone and microphone are lost
+along with HDMI.
+
+The iDisp codec is missing whenever its probe on the HDA bus fails, for
+instance when the HDMI codec driver cannot be loaded yet at the time
+SOF probes the bus, or when the display driver has not bound its audio
+component, and also when it is masked out with the codec_mask
+parameter. On a Bmax Y11 Plus (Jasper Lake, ESSX8336) this happens on
+most boots:
+
+  sof-audio-pci-intel-icl 0000:00:1f.3: codec #2 probe error, ret: -2
+  sof-audio-pci-intel-icl 0000:00:1f.3: no hda codecs found!
+
+after which the machine driver loads, but no sound card appears.
+
+Do what sof_pcm512x and the machine drivers built on sof_board_helpers
+already do: read codec_mask from the machine parameters, and without an
+iDisp codec give the iDisp links the dummy codec and no init callback,
+and skip the HDMI controls in late_probe. The topology still loads, the
+card registers with the ES8336 link and only HDMI audio is missing.
+
+---
+ sound/soc/intel/boards/sof_es8336.c |   43 ++++++++++++++++++++++++-----------
+ 1 file changed, 30 insertions(+), 13 deletions(-)
+
+diff --git a/sound/soc/intel/boards/sof_es8336.c b/sound/soc/intel/boards/sof_es8336.c
+--- a/sound/soc/intel/boards/sof_es8336.c
++++ b/sound/soc/intel/boards/sof_es8336.c
+@@ -20,6 +20,7 @@
+ #include <sound/soc.h>
+ #include <sound/soc-acpi.h>
+ #include "hda_dsp_common.h"
++#include "sof_hdmi_common.h"
+ 
+ /* jd-inv + terminating entry */
+ #define MAX_NO_PROPS 2
+@@ -62,6 +63,7 @@ struct sof_es8336_private {
+ 	struct gpio_desc *gpio_speakers, *gpio_headphone;
+ 	struct snd_soc_jack jack;
+ 	struct list_head hdmi_pcm_list;
++	bool idisp_codec;
+ 	bool speaker_en;
+ 	struct delayed_work pcm_pop_work;
+ };
+@@ -409,6 +411,9 @@ static int sof_es8336_late_probe(struct snd_soc_card *card)
+ 	struct sof_es8336_private *priv = snd_soc_card_get_drvdata(card);
+ 	struct sof_hdmi_pcm *pcm;
+ 
++	if (!priv->idisp_codec)
++		return 0;
++
+ 	if (list_empty(&priv->hdmi_pcm_list))
+ 		return -ENOENT;
+ 
+@@ -435,7 +440,8 @@ static struct snd_soc_card sof_es8336_card = {
+ static struct snd_soc_dai_link *sof_card_dai_links_create(struct device *dev,
+ 							  int ssp_codec,
+ 							  int dmic_be_num,
+-							  int hdmi_num)
++							  int hdmi_num,
++							  bool idisp_codec)
+ {
+ 	struct snd_soc_dai_link_component *cpus;
+ 	struct snd_soc_dai_link *links;
+@@ -512,7 +518,7 @@ static struct snd_soc_dai_link *sof_card_dai_links_create(struct device *dev,
+ 	}
+ 
+ 	/* HDMI */
+-	if (hdmi_num > 0) {
++	if (hdmi_num > 0 && idisp_codec) {
+ 		idisp_components = devm_kcalloc(dev,
+ 						hdmi_num,
+ 						sizeof(struct snd_soc_dai_link_component),
+@@ -535,19 +541,26 @@ static struct snd_soc_dai_link *sof_card_dai_links_create(struct device *dev,
+ 		if (!links[id].cpus->dai_name)
+ 			goto devm_err;
+ 
+-		idisp_components[i - 1].name = "ehdaudio0D2";
+-		idisp_components[i - 1].dai_name = devm_kasprintf(dev,
+-								  GFP_KERNEL,
+-								  "intel-hdmi-hifi%d",
+-								  i);
+-		if (!idisp_components[i - 1].dai_name)
+-			goto devm_err;
+-
+-		links[id].codecs = &idisp_components[i - 1];
++		/*
++		 * topology cannot be loaded if codec is missing, so
++		 * use the dummy codec if needed
++		 */
++		if (idisp_codec) {
++			idisp_components[i - 1].name = "ehdaudio0D2";
++			idisp_components[i - 1].dai_name =
++				devm_kasprintf(dev, GFP_KERNEL,
++					       "intel-hdmi-hifi%d", i);
++			if (!idisp_components[i - 1].dai_name)
++				goto devm_err;
++
++			links[id].codecs = &idisp_components[i - 1];
++			links[id].init = sof_hdmi_init;
++		} else {
++			links[id].codecs = &snd_soc_dummy_dlc;
++		}
+ 		links[id].num_codecs = 1;
+ 		links[id].platforms = platform_component;
+ 		links[id].num_platforms = ARRAY_SIZE(platform_component);
+-		links[id].init = sof_hdmi_init;
+ 		links[id].playback_only = 1;
+ 		links[id].no_pcm = 1;
+ 
+@@ -663,6 +676,9 @@ static int sof_es8336_probe(struct platform_device *pdev)
+ 	if (quirk & SOF_ES8336_ENABLE_DMIC)
+ 		dmic_be_num = 2;
+ 
++	if (mach->mach_params.codec_mask & IDISP_CODEC_MASK)
++		priv->idisp_codec = true;
++
+ 	/* compute number of dai links */
+ 	sof_es8336_card.num_links = 1 + dmic_be_num + hdmi_num;
+ 
+@@ -672,7 +688,8 @@ static int sof_es8336_probe(struct platform_device *pdev)
+ 
+ 	dai_links = sof_card_dai_links_create(dev,
+ 					      SOF_ES8336_SSP_CODEC(quirk),
+-					      dmic_be_num, hdmi_num);
++					      dmic_be_num, hdmi_num,
++					      priv->idisp_codec);
+ 	if (!dai_links)
+ 		return -ENOMEM;
+ 

@@ -807,6 +807,9 @@ On a fast boot SOF got there first, dropped the i915 HDMI codec ("codec #2 probe
 ueventd loaded `snd_hda_codec_intelhdmi` 0.6 s too late, and the `sof_es8336` machine driver waited for the HDMI codec
 (`ehdaudio0D2`) forever. `kernel/modules.options` now makes ueventd load `snd_hda_codec_intelhdmi` before every SOF PCI
 front-end with an HD Audio bus (`softdep pre:` lines, skl to nvl), so the codec binds as soon as SOF registers it.
+The kernel patch `0070` also gives `sof_es8336` the dummy codec for its HDMI links when SOF found no HDMI codec, as
+`sof_pcm512x` already does, so the card still comes up (speaker, headphones, microphone, no HDMI audio) if the codec is
+ever missing.
 
 AMD laptops (Ryzen with the ACP, such as the Lenovo IdeaPad 5 14ALC05 #303 and the ASUS Vivobook Go 15 #292) have the
 speakers on the HD Audio card and the built-in digital microphone on a card of its own (`acp`, `acp6x`, `acp63`) with a
