@@ -20,8 +20,9 @@
  *   pc.id=ID        only accept a folder holding install-ID.id (written by the installer; the live ISO
  *                   uses pc.id=live), so an installed system and the live USB stick never get mixed up
  *   pc.addons=0     with pc.live=1: leave out the add-on zips in lineage-pc-addons/ on the stick
- *   pc.ksu=1        load KernelSU's module (the system's /vendor/lib/modules/kernelsu.ko) before Android starts;
- *                   only the boot entry "LineageOS (KernelSU)" has it
+ *   pc.ksu=0        start without KernelSU, whose module (the system's /vendor/lib/modules/kernelsu.ko) is
+ *                   otherwise loaded before Android starts unless Settings turned it off (/metadata/pc-ksu.off);
+ *                   the boot entry "without KernelSU" has it, the way back when a KernelSU module stops the start
  *
  * With pc.live=1 the folder's kernel must also be the running one (the bzImage's version text against
  * uname), so an older live ISO kept on an internal disk is skipped and the stick that was booted is found.
@@ -120,7 +121,7 @@ static void set_previous(struct options *o, const char *v) { o->previous = !strc
 static void set_apex_reset(struct options *o, const char *v) { o->apex_reset = !strcmp(v, "1"); }
 static void set_persist(struct options *o, const char *v) { o->persist = !strcmp(v, "1"); }
 static void set_stick_addons(struct options *o, const char *v) { o->no_stick_addons = !strcmp(v, "0"); }
-static void set_ksu(struct options *o, const char *v) { o->ksu = !strcmp(v, "1"); }
+static void set_ksu(struct options *o, const char *v) { o->ksu = strcmp(v, "0") != 0; }
 static void set_id(struct options *o, const char *v) { snprintf(o->id, sizeof o->id, "%s", v); }
 static void set_iso(struct options *o, const char *v) { snprintf(o->iso, sizeof o->iso, "%s", v); }
 
@@ -141,7 +142,7 @@ static const struct {
 
 static void parse_cmdline(const char *cmdline, struct options *o)
 {
-	*o = (struct options){ .src = DEFAULT_SRC };
+	*o = (struct options){ .src = DEFAULT_SRC, .ksu = 1 };
 	char buf[4096];
 	snprintf(buf, sizeof buf, "%s", cmdline);
 	for (char *save = NULL, *word = strtok_r(buf, " \t\n", &save); word; word = strtok_r(NULL, " \t\n", &save))
@@ -2676,26 +2677,36 @@ static void start_kernel_log(void)
 		close(out);
 }
 
-/* KernelSU's module from the system being started (kernel/build_kernelsu.sh), for pc.ksu=1. It goes in while pc-init
- * is PID 1, before Android's init: KernelSU then hooks the start of `init selinux_setup` as its own first stage would.
- * A module that does not load (a system from before KernelSU, a kernel it was not built for) only costs the root. */
+/* KernelSU's module from the system being started (kernel/build_kernelsu.sh), loaded on every start unless pc.ksu=0
+ * or Settings' KernelSU switch is off. It goes in while pc-init is PID 1, before Android's init: KernelSU then hooks
+ * the start of `init selinux_setup` as its own first stage would. A module that does not load (a system from before
+ * KernelSU, a kernel it was not built for) only costs the root. */
 #define KSU_MODULE ANDROID_ROOT "/system/vendor/lib/modules/kernelsu.ko"
+/* Written by init when Settings turns KernelSU off (persist.pc.ksu=0, rootdir/init.pc.rc), removed when it is turned on
+ * again: /metadata is mounted by now, while /data may be encrypted. */
+#define KSU_OFF_MARK ANDROID_ROOT "/metadata/pc-ksu.off"
 
 /* 1 when KernelSU is loaded. */
 static int load_kernelsu(const struct options *o)
 {
-	if (!o->ksu)
+	if (!o->ksu) {
+		say("pc.ksu=0: starting without KernelSU");
 		return 0;
+	}
+	if (!access(KSU_OFF_MARK, F_OK)) {
+		say("KernelSU is off in Settings: starting without it");
+		return 0;
+	}
 	int fd = open(KSU_MODULE, O_RDONLY | O_CLOEXEC);
 	if (fd < 0) {
-		say("pc.ksu=1: no KernelSU module in this system: %s", strerror(errno));
+		say("no KernelSU module in this system: %s", strerror(errno));
 		return 0;
 	}
 	int loaded = !syscall(SYS_finit_module, fd, "", 0);
 	if (loaded)
-		say("pc.ksu=1: KernelSU loaded");
+		say("KernelSU loaded");
 	else
-		say("pc.ksu=1: KernelSU does not load, starting without it: %s", strerror(errno));
+		say("KernelSU does not load, starting without it: %s", strerror(errno));
 	close(fd);
 	return loaded;
 }

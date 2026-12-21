@@ -40,6 +40,8 @@ persist.sys.pc.display.external_only u:object_r:pc_display_settings_prop:s0 exac
 persist.sys.pc.audio.usb_bitperfect u:object_r:pc_audio_settings_prop:s0 exact bool
 persist.sys.pc.audio.last_output u:object_r:pc_audio_settings_prop:s0 exact string
 
-# Written by pc-init (initrd/pc_init.c) into the ramdisk properties when KernelSU was loaded (boot entry with pc.ksu=1);
-# Settings hides pc_rootd's Root access then.
+# Written by pc-init (initrd/pc_init.c) into the ramdisk properties when KernelSU was loaded (every start unless the
+# entry has pc.ksu=0 or Settings turned it off); Settings hides pc_rootd's Root access then.
 ro.pc.ksu u:object_r:build_prop:s0 exact bool
+# Settings > System > KernelSU (rootdir/pc-ksu.rc).
+persist.sys.pc.ksu u:object_r:pc_ksu_settings_prop:s0 exact bool
