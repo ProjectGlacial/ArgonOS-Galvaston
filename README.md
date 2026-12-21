@@ -2604,6 +2604,17 @@ stayed at 180 Hz (#351). There is no cap: Settings > Display > **Refresh rate** 
 pick, which still decides. External monitors get the extra rates in that list too, but their modes stay in groups of
 their own, so they never switch by themselves.
 
+**Variable refresh rate** (#351). On a screen that can vary its refresh (the connector's `vrr_capable`, read again at
+every mode set because it comes from the EDID of what is plugged in), `drm_hwcomposer` sets the CRTC's `VRR_ENABLED`
+while the mode is the fastest of its resolution: SurfaceFlinger has no rate to keep then, and the panel refreshes
+when a frame is ready, down to the bottom of its range when nothing changes (48 to 180 Hz on the ROG Flow Z13). A slower
+mode is one SurfaceFlinger picked for a video's frame rate, one of the `freesync_video` modes above: `VRR_ENABLED` goes
+off in the same commit and the mode keeps its exact rate. The property is set only when it changes. Off for good with
+`persist.sys.pc.display.vrr=false` (the switch in Settings > Display, set by Settings through
+`pc_display_settings_prop`), or for a test with `setprop vendor.hwc.drm.vrr 0` (read every frame, `1` forces it on
+where the screen allows it, an empty value goes back). SurfaceFlinger still sees fixed modes: the HWC3 `vrrConfig`
+(frame rate categories instead of mode switches) is a later step.
+
 ## To do
 
 Not started, in rough order:
