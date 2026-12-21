@@ -1,0 +1,373 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Mon, 21 Dec 2026 08:10:08 -0400
+Subject: [PATCH] android: make YUV streams the camera has no output for in
+ software
+
+The Surface Pro 6's back camera failed in photo mode (#466): the camera
+app asked for a 1600x1216 preview, a 1600x1200 YUV stream and a
+3200x2432 JPEG stream. The HAL added a 3200x2432 NV12 stream for the
+JPEG one, and three YUV sizes are more than the IPU3's ImgU has outputs
+for (main and viewfinder), so the configuration was invalid. The HAL
+only shares a libcamera stream between streams of the same size.
+
+When the camera cannot produce the configuration, the HAL now makes the
+smallest YUV stream from a larger NV12 one in software, as a mapped
+stream, and tries again, one stream at a time, until the camera can or
+no stream is left to map. The larger stream is the one nearest in aspect
+ratio, then the smallest. A configuration the camera accepts as it is
+stays unchanged.
+
+The YUV post-processor takes the centre of the source with the aspect
+ratio of the stream before scaling it, as the converted streams do, so
+a 1600x1200 stream made from a 1600x1216 one is not stretched. Streams
+mapped on an internal one, the NV12 stream added for a JPEG stream,
+get it as their source.
+---
+ src/android/camera_device.cpp          | 196 ++++++++++++++++++++-----
+ src/android/yuv/frame_converter.cpp    |   6 +-
+ src/android/yuv/frame_converter.h      |   2 +
+ src/android/yuv/post_processor_yuv.cpp |  22 ++-
+ src/android/yuv/post_processor_yuv.h   |   1 +
+ 5 files changed, 181 insertions(+), 46 deletions(-)
+
+diff --git a/src/android/camera_device.cpp b/src/android/camera_device.cpp
+index 8a42eb1..63c4d86 100644
+--- a/src/android/camera_device.cpp
++++ b/src/android/camera_device.cpp
+@@ -8,6 +8,7 @@
+ #include "camera_device.h"
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <fstream>
+ #include <set>
+ #include <sys/mman.h>
+@@ -200,6 +201,144 @@ void sortCamera3StreamConfigs(std::vector<Camera3StreamConfig> &unsortedConfigs,
+ 	unsortedConfigs = sortedConfigs;
+ }
+ 
++/*
++ * Sort \a streamConfigs and make the camera configuration for them, or none
++ * when the camera cannot produce them as they are.
++ */
++std::unique_ptr<CameraConfiguration>
++validateStreamConfigs(Camera *camera, Orientation orientation,
++		      std::vector<Camera3StreamConfig> &streamConfigs,
++		      const camera3_stream_t *jpegStream)
++{
++	sortCamera3StreamConfigs(streamConfigs, jpegStream);
++
++	std::unique_ptr<CameraConfiguration> config = camera->generateConfiguration();
++	if (!config) {
++		LOG(HAL, Error) << "Failed to generate camera configuration";
++		return nullptr;
++	}
++	config->orientation = orientation;
++
++	for (const auto &streamConfig : streamConfigs)
++		config->addConfiguration(streamConfig.config);
++
++	switch (config->validate()) {
++	case CameraConfiguration::Valid:
++		return config;
++	case CameraConfiguration::Adjusted:
++		LOG(HAL, Info) << "Camera configuration adjusted";
++
++		for (const StreamConfiguration &cfg : *config)
++			LOG(HAL, Info) << " - " << cfg.toString();
++
++		return nullptr;
++	case CameraConfiguration::Invalid:
++		LOG(HAL, Info) << "Camera configuration invalid";
++		return nullptr;
++	}
++
++	return nullptr;
++}
++
++/*
++ * Whether the streams of \a streamConfig can be made in software from a larger
++ * NV12 stream: YUV streams, without a JPEG stream.
++ */
++bool isMappable(const Camera3StreamConfig &streamConfig)
++{
++	if (streamConfig.config.pixelFormat != formats::NV12)
++		return false;
++
++	return std::all_of(streamConfig.streams.begin(), streamConfig.streams.end(),
++			   [](const Camera3StreamConfig::Camera3Stream &stream) {
++				   return stream.type != CameraStream::Type::Internal &&
++					  stream.stream->format != HAL_PIXEL_FORMAT_BLOB;
++			   });
++}
++
++/*
++ * The NV12 configuration to make the configuration \a source of \a
++ * streamConfigs from: at least as large in both directions, the nearest in
++ * aspect ratio (the least cropped away), then the smallest (the least to
++ * scale). -1 when there is none.
++ */
++int findMappingTarget(const std::vector<Camera3StreamConfig> &streamConfigs,
++		      size_t source)
++{
++	const Size &size = streamConfigs[source].config.size;
++	const double aspectRatio = std::log(static_cast<double>(size.width) / size.height);
++	const auto rank = [aspectRatio](const Size &target) {
++		const double targetAspectRatio =
++			std::log(static_cast<double>(target.width) / target.height);
++		return std::make_pair(std::abs(targetAspectRatio - aspectRatio),
++				      static_cast<uint64_t>(target.width) * target.height);
++	};
++
++	int target = -1;
++	for (size_t i = 0; i < streamConfigs.size(); ++i) {
++		const StreamConfiguration &cfg = streamConfigs[i].config;
++		if (i == source || cfg.pixelFormat != formats::NV12 ||
++		    cfg.size.width < size.width || cfg.size.height < size.height)
++			continue;
++
++		if (target >= 0 && rank(cfg.size) >= rank(streamConfigs[target].config.size))
++			continue;
++
++		target = i;
++	}
++
++	return target;
++}
++
++/*
++ * The camera may have fewer YUV outputs than Android asks for: the IPU3's ImgU
++ * has two, and a still capture asked for a preview, a YUV stream and a JPEG
++ * stream of three sizes (#466). Make the smallest YUV stream that can be made
++ * from a larger NV12 stream in software instead, cropped to its aspect ratio
++ * and scaled, as a JPEG stream is made from a YUV one. False when no stream
++ * can.
++ */
++bool mapSmallestYuvStream(std::vector<Camera3StreamConfig> &streamConfigs)
++{
++	std::vector<size_t> sources;
++	for (size_t i = 0; i < streamConfigs.size(); ++i) {
++		if (isMappable(streamConfigs[i]))
++			sources.push_back(i);
++	}
++
++	std::sort(sources.begin(), sources.end(),
++		  [&streamConfigs](size_t a, size_t b) {
++			  const Size &sizeA = streamConfigs[a].config.size;
++			  const Size &sizeB = streamConfigs[b].config.size;
++			  return static_cast<uint64_t>(sizeA.width) * sizeA.height <
++				 static_cast<uint64_t>(sizeB.width) * sizeB.height;
++		  });
++
++	for (size_t source : sources) {
++		const int target = findMappingTarget(streamConfigs, source);
++		if (target < 0)
++			continue;
++
++		Camera3StreamConfig &from = streamConfigs[source];
++		Camera3StreamConfig &to = streamConfigs[target];
++
++		LOG(HAL, Info) << "Making " << from.config.size << " from "
++			       << to.config.size << " in software";
++
++		/* Software reads the target's frames and writes the streams. */
++		to.streams[0].stream->usage |= GRALLOC_USAGE_SW_READ_OFTEN;
++		for (const auto &stream : from.streams) {
++			stream.stream->usage |= GRALLOC_USAGE_SW_WRITE_OFTEN;
++			to.streams.push_back({ stream.stream, CameraStream::Type::Mapped });
++		}
++
++		streamConfigs.erase(streamConfigs.begin() + source);
++		return true;
++	}
++
++	return false;
++}
++
+ const char *rotationToString(int rotation)
+ {
+ 	switch (rotation) {
+@@ -621,17 +760,6 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
+ 		return -EINVAL;
+ #endif
+ 
+-	/*
+-	 * Generate an empty configuration, and construct a StreamConfiguration
+-	 * for each camera3_stream to add to it.
+-	 */
+-	std::unique_ptr<CameraConfiguration> config = camera_->generateConfiguration();
+-	if (!config) {
+-		LOG(HAL, Error) << "Failed to generate camera configuration";
+-		return -EINVAL;
+-	}
+-	config->orientation = capabilities_.imageOrientation();
+-
+ 	/*
+ 	 * Clear and remove any existing configuration from previous calls, and
+ 	 * ensure the required entries are available without further
+@@ -810,47 +938,41 @@ int CameraDevice::configureStreams(camera3_stream_configuration_t *stream_list)
+ 	if (!convertedStreams.empty())
+ 		streamConfigs.push_back(convertedStreamConfig(convertedStreams, sourceFormat));
+ 
+-	sortCamera3StreamConfigs(streamConfigs, jpegStream);
+-	for (const auto &streamConfig : streamConfigs) {
+-		config->addConfiguration(streamConfig.config);
++	/*
++	 * Construct a StreamConfiguration for each configuration. When the
++	 * camera cannot produce them all, make YUV streams from larger ones in
++	 * software, one at a time, until it can.
++	 */
++	std::unique_ptr<CameraConfiguration> config =
++		validateStreamConfigs(camera_.get(), capabilities_.imageOrientation(),
++				      streamConfigs, jpegStream);
++	while (!config && mapSmallestYuvStream(streamConfigs))
++		config = validateStreamConfigs(camera_.get(),
++					       capabilities_.imageOrientation(),
++					       streamConfigs, jpegStream);
++	if (!config)
++		return -EINVAL;
+ 
++	for (const auto &[index, streamConfig] : utils::enumerate(streamConfigs)) {
+ 		CameraStream *sourceStream = nullptr;
+ 		for (auto &stream : streamConfig.streams) {
+ 			streams_.emplace_back(this, config.get(), stream.type,
+-					      stream.stream, sourceStream,
+-					      config->size() - 1);
++					      stream.stream, sourceStream, index);
+ 			stream.stream->priv = static_cast<void *>(&streams_.back());
+ 
+ 			/*
+ 			 * The streamConfig.streams vector contains as its first
+ 			 * element a Direct (or Internal) stream, and then an
+-			 * optional set of Mapped streams derived from the
+-			 * Direct stream. Cache the Direct stream pointer, to
+-			 * be used when constructing the subsequent mapped
+-			 * streams. Converted streams map on an Internal one.
++			 * optional set of Mapped streams derived from it. Cache
++			 * the first stream pointer, to be used when constructing
++			 * the subsequent mapped streams.
+ 			 */
+ 			if (stream.type == CameraStream::Type::Direct ||
+-			    (stream.type == CameraStream::Type::Internal &&
+-			     sourceFormat.isValid()))
++			    stream.type == CameraStream::Type::Internal)
+ 				sourceStream = &streams_.back();
+ 		}
+ 	}
+ 
+-	switch (config->validate()) {
+-	case CameraConfiguration::Valid:
+-		break;
+-	case CameraConfiguration::Adjusted:
+-		LOG(HAL, Info) << "Camera configuration adjusted";
+-
+-		for (const StreamConfiguration &cfg : *config)
+-			LOG(HAL, Info) << " - " << cfg.toString();
+-
+-		return -EINVAL;
+-	case CameraConfiguration::Invalid:
+-		LOG(HAL, Info) << "Camera configuration invalid";
+-		return -EINVAL;
+-	}
+-
+ 	/*
+ 	 * Once the CameraConfiguration has been adjusted/validated
+ 	 * it can be applied to the camera.
+diff --git a/src/android/yuv/frame_converter.cpp b/src/android/yuv/frame_converter.cpp
+index 0d31ff9..525676f 100644
+--- a/src/android/yuv/frame_converter.cpp
++++ b/src/android/yuv/frame_converter.cpp
+@@ -34,8 +34,10 @@ bool isRgb(const PixelFormat &format)
+ 	       format == formats::ARGB8888 || format == formats::XRGB8888;
+ }
+ 
++} /* namespace */
++
+ /* The largest centred rectangle of \a in with the aspect ratio of \a out. */
+-Rectangle centreCrop(const Size &in, const Size &out)
++Rectangle FrameConverter::centreCrop(const Size &in, const Size &out)
+ {
+ 	Size crop = in;
+ 
+@@ -52,8 +54,6 @@ Rectangle centreCrop(const Size &in, const Size &out)
+ 			 ((in.height - crop.height) / 2) & ~1u, crop);
+ }
+ 
+-} /* namespace */
+-
+ bool FrameConverter::isSupported(const PixelFormat &format)
+ {
+ 	return isRgb(format) || format == formats::R8 || format == formats::R10;
+diff --git a/src/android/yuv/frame_converter.h b/src/android/yuv/frame_converter.h
+index a6e04d1..598133b 100644
+--- a/src/android/yuv/frame_converter.h
++++ b/src/android/yuv/frame_converter.h
+@@ -28,6 +28,8 @@ class FrameConverter
+ {
+ public:
+ 	static bool isSupported(const libcamera::PixelFormat &format);
++	static libcamera::Rectangle centreCrop(const libcamera::Size &in,
++					       const libcamera::Size &out);
+ 
+ 	int configure(const libcamera::StreamConfiguration &inCfg,
+ 		      const libcamera::Size &outSize);
+diff --git a/src/android/yuv/post_processor_yuv.cpp b/src/android/yuv/post_processor_yuv.cpp
+index 35b2e36..833c76e 100644
+--- a/src/android/yuv/post_processor_yuv.cpp
++++ b/src/android/yuv/post_processor_yuv.cpp
+@@ -35,7 +35,8 @@ int PostProcessorYuv::configure(const StreamConfiguration &inCfg,
+ 		return -EINVAL;
+ 	}
+ 
+-	if (inCfg.size < outCfg.size) {
++	if (outCfg.size.width > inCfg.size.width ||
++	    outCfg.size.height > inCfg.size.height) {
+ 		LOG(YUV, Error) << "Up-scaling is not supported"
+ 				<< " (from " << inCfg.size
+ 				<< " to " << outCfg.size << ")";
+@@ -124,11 +125,15 @@ void PostProcessorYuv::process(Camera3RequestDescriptor::StreamBuffer *streamBuf
+ 	const unsigned int destinationStrideUV =
+ 		destination->stride(1) ? destination->stride(1) : destinationStride_[1];
+ 
+-	int ret = libyuv::NV12Scale(sourceMapped.planes()[0].data(),
+-				    sourceStride_[0],
+-				    sourceMapped.planes()[1].data(),
+-				    sourceStride_[1],
+-				    sourceSize_.width, sourceSize_.height,
++	/* The crop starts on an even pixel and line, on a chroma sample. */
++	const uint8_t *sourceY = sourceMapped.planes()[0].data() +
++				 crop_.y * sourceStride_[0] + crop_.x;
++	const uint8_t *sourceUV = sourceMapped.planes()[1].data() +
++				  crop_.y / 2 * sourceStride_[1] + crop_.x;
++
++	int ret = libyuv::NV12Scale(sourceY, sourceStride_[0],
++				    sourceUV, sourceStride_[1],
++				    crop_.width, crop_.height,
+ 				    destination->plane(0).data(),
+ 				    destinationStrideY,
+ 				    destination->plane(1).data(),
+@@ -190,6 +195,11 @@ void PostProcessorYuv::calculateLengths(const StreamConfiguration &inCfg,
+ {
+ 	sourceSize_ = inCfg.size;
+ 	destinationSize_ = outCfg.size;
++	/*
++	 * A stream made from a larger one of another aspect ratio takes its
++	 * centre, as the sensor's crop would (#466). The whole frame otherwise.
++	 */
++	crop_ = FrameConverter::centreCrop(sourceSize_, destinationSize_);
+ 
+ 	const PixelFormatInfo &nv12Info = PixelFormatInfo::info(formats::NV12);
+ 	for (unsigned int i = 0; i < 2; i++) {
+diff --git a/src/android/yuv/post_processor_yuv.h b/src/android/yuv/post_processor_yuv.h
+index 4158b23..07aaee3 100644
+--- a/src/android/yuv/post_processor_yuv.h
++++ b/src/android/yuv/post_processor_yuv.h
+@@ -35,6 +35,7 @@ private:
+ 
+ 	libcamera::Size sourceSize_;
+ 	libcamera::Size destinationSize_;
++	libcamera::Rectangle crop_;
+ 	unsigned int sourceLength_[2] = {};
+ 	unsigned int destinationLength_[2] = {};
+ 	unsigned int sourceStride_[2] = {};

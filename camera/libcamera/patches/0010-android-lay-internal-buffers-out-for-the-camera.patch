@@ -1,0 +1,248 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Mon, 21 Dec 2026 08:08:25 -0400
+Subject: [PATCH] android: lay internal buffers out for the camera
+
+Photos of the Surface Go's IPU3 cameras had a green band at the bottom
+and shifted colours whenever the width was not a multiple of 256 (1920,
+1600, 3200) (#460).
+
+The NV12 buffer the HAL allocates for a JPEG stream without a YUV stream
+of its size was allocated with the JPEG stream's usage, which has no
+camera write. Gralloc then laid it out for the GPU, with lines of a
+multiple of 256 bytes, while the ImgU writes lines of a multiple of 64
+bytes and puts the chroma right after them. The encoder took the chroma
+plane where the buffer has it, past where the ImgU put it.
+
+- CameraStream allocates its internal buffers with camera write and
+  software read on top of the Android stream's usage, so gralloc gives
+  them the camera's layout, as for the buffers of a YUV stream, and logs
+  a warning when the chroma is still not where the camera writes it.
+- The JPEG encoder and the thumbnailer read lines of the source stream's
+  stride instead of the width, and the encoder takes the chroma plane
+  from the mapped frame at the buffer's own offset.
+---
+ src/android/camera_stream.cpp            | 41 +++++++++++++++++++++++-
+ src/android/jpeg/encoder_libjpeg.cpp     | 23 +++++++++----
+ src/android/jpeg/encoder_libjpeg.h       |  1 +
+ src/android/jpeg/post_processor_jpeg.cpp |  2 +-
+ src/android/jpeg/thumbnailer.cpp         | 18 +++++++----
+ src/android/jpeg/thumbnailer.h           |  4 ++-
+ 6 files changed, 73 insertions(+), 16 deletions(-)
+
+diff --git a/src/android/camera_stream.cpp b/src/android/camera_stream.cpp
+index 7748131..9f0bf3d 100644
+--- a/src/android/camera_stream.cpp
++++ b/src/android/camera_stream.cpp
+@@ -30,6 +30,32 @@ using namespace libcamera;
+ 
+ LOG_DECLARE_CATEGORY(HAL)
+ 
++namespace {
++
++/*
++ * A camera with a single plane format writes the chroma right after its luma
++ * lines, at the stream's stride. Say so when gralloc put it elsewhere: the
++ * post-processors would read the chroma from the wrong place.
++ */
++void checkLayout(const FrameBuffer &buffer, const StreamConfiguration &cfg)
++{
++	const auto &planes = buffer.planes();
++	if (planes.size() != 2 || !cfg.stride)
++		return;
++
++	const uint64_t chromaOffset = planes[1].offset - planes[0].offset;
++	const uint64_t cameraOffset = static_cast<uint64_t>(cfg.stride) * cfg.size.height;
++	if (chromaOffset == cameraOffset)
++		return;
++
++	LOG(HAL, Warning)
++		<< "Internal " << cfg.toString() << " buffer has its chroma at "
++		<< chromaOffset << " bytes, the camera writes it at "
++		<< cameraOffset;
++}
++
++} /* namespace */
++
+ /*
+  * \class CameraStream
+  * \brief Map a camera3_stream_t to a StreamConfiguration
+@@ -228,10 +254,23 @@ FrameBuffer *CameraStream::getBuffer()
+ 		 *
+ 		 * \todo Store a reference to the format of the source stream
+ 		 * instead of hardcoding.
++		 *
++		 * The camera writes the buffer and a post-processor reads it,
++		 * whatever the Android stream is. A JPEG stream's usage has no
++		 * camera write, and gralloc then laid the buffer out for the
++		 * GPU instead of the camera: the IPU3's ImgU wrote the chroma
++		 * plane before where the buffer has it, and photos had a green
++		 * band at the bottom (#460).
+ 		 */
+ 		auto frameBuffer = allocator_->allocate(HAL_PIXEL_FORMAT_YCBCR_420_888,
+ 							configuration().size,
+-							camera3Stream_->usage);
++							camera3Stream_->usage |
++								GRALLOC_USAGE_HW_CAMERA_WRITE |
++								GRALLOC_USAGE_SW_READ_OFTEN);
++		if (!frameBuffer)
++			return nullptr;
++
++		checkLayout(*frameBuffer, configuration());
+ 		allocatedBuffers_.push_back(std::move(frameBuffer));
+ 		buffers_.emplace_back(allocatedBuffers_.back().get());
+ 	}
+diff --git a/src/android/jpeg/encoder_libjpeg.cpp b/src/android/jpeg/encoder_libjpeg.cpp
+index e988bcd..20e52a6 100644
+--- a/src/android/jpeg/encoder_libjpeg.cpp
++++ b/src/android/jpeg/encoder_libjpeg.cpp
+@@ -102,19 +102,23 @@ int EncoderLibJpeg::configure(const StreamConfiguration &cfg)
+ 	nv_ = pixelFormatInfo_->numPlanes() == 2;
+ 	nvSwap_ = info.nvSwap;
+ 
++	/*
++	 * The lines are as long as the stream says, which may be more than the
++	 * width: the IPU3's ImgU writes lines of a multiple of 64 bytes (#460).
++	 */
++	stride_ = cfg.stride ? cfg.stride : pixelFormatInfo_->stride(cfg.size.width, 0);
++
+ 	return 0;
+ }
+ 
+ void EncoderLibJpeg::compressRGB(const std::vector<std::span<uint8_t>> &planes)
+ {
+ 	unsigned char *src = const_cast<unsigned char *>(planes[0].data());
+-	/* \todo Stride information should come from buffer configuration. */
+-	unsigned int stride = pixelFormatInfo_->stride(compress_.image_width, 0);
+ 
+ 	JSAMPROW row_pointer[1];
+ 
+ 	while (compress_.next_scanline < compress_.image_height) {
+-		row_pointer[0] = &src[compress_.next_scanline * stride];
++		row_pointer[0] = &src[compress_.next_scanline * stride_];
+ 		jpeg_write_scanlines(&compress_, row_pointer, 1);
+ 	}
+ }
+@@ -135,10 +139,17 @@ void EncoderLibJpeg::compressNV(const std::vector<std::span<uint8_t>> &planes)
+ 	 * Possible hints at:
+ 	 * https://sourceforge.net/p/libjpeg/mailman/message/30815123/
+ 	 */
+-	unsigned int y_stride = pixelFormatInfo_->stride(compress_.image_width, 0);
+-	unsigned int c_stride = pixelFormatInfo_->stride(compress_.image_width, 1);
++	/*
++	 * The planes come from the mapped frame, at the offsets the buffer has
++	 * them, and the chroma lines have the luma stride scaled as the format
++	 * scales the width.
++	 */
++	unsigned int width_y = pixelFormatInfo_->stride(compress_.image_width, 0);
++	unsigned int width_c = pixelFormatInfo_->stride(compress_.image_width, 1);
++	unsigned int y_stride = stride_;
++	unsigned int c_stride = static_cast<uint64_t>(stride_) * width_c / width_y;
+ 
+-	unsigned int horzSubSample = 2 * compress_.image_width / c_stride;
++	unsigned int horzSubSample = 2 * compress_.image_width / width_c;
+ 	unsigned int vertSubSample = pixelFormatInfo_->planes[1].verticalSubSampling;
+ 
+ 	unsigned int c_inc = horzSubSample == 1 ? 2 : 0;
+diff --git a/src/android/jpeg/encoder_libjpeg.h b/src/android/jpeg/encoder_libjpeg.h
+index 8783664..cb866b9 100644
+--- a/src/android/jpeg/encoder_libjpeg.h
++++ b/src/android/jpeg/encoder_libjpeg.h
+@@ -39,6 +39,7 @@ private:
+ 
+ 	const libcamera::PixelFormatInfo *pixelFormatInfo_;
+ 
++	unsigned int stride_ = 0;
+ 	bool nv_;
+ 	bool nvSwap_;
+ };
+diff --git a/src/android/jpeg/post_processor_jpeg.cpp b/src/android/jpeg/post_processor_jpeg.cpp
+index c917921..81da16c 100644
+--- a/src/android/jpeg/post_processor_jpeg.cpp
++++ b/src/android/jpeg/post_processor_jpeg.cpp
+@@ -66,7 +66,7 @@ int PostProcessorJpeg::configure(const StreamConfiguration &inCfg,
+ 		return convertedEncoder_.configure(convertedCfg);
+ 	}
+ 
+-	thumbnailer_.configure(inCfg.size, inCfg.pixelFormat);
++	thumbnailer_.configure(inCfg.size, inCfg.pixelFormat, inCfg.stride);
+ 
+ #if defined(OS_CHROMEOS)
+ 	encoder_ = std::make_unique<EncoderJea>();
+diff --git a/src/android/jpeg/thumbnailer.cpp b/src/android/jpeg/thumbnailer.cpp
+index adafc46..6f8047d 100644
+--- a/src/android/jpeg/thumbnailer.cpp
++++ b/src/android/jpeg/thumbnailer.cpp
+@@ -18,14 +18,17 @@ using namespace libcamera;
+ LOG_DEFINE_CATEGORY(Thumbnailer)
+ 
+ Thumbnailer::Thumbnailer()
+-	: valid_(false)
++	: stride_(0), valid_(false)
+ {
+ }
+ 
+-void Thumbnailer::configure(const Size &sourceSize, PixelFormat pixelFormat)
++void Thumbnailer::configure(const Size &sourceSize, PixelFormat pixelFormat,
++			    unsigned int stride)
+ {
+ 	sourceSize_ = sourceSize;
+ 	pixelFormat_ = pixelFormat;
++	/* The source lines may be longer than the width (#460). */
++	stride_ = stride ? stride : sourceSize.width;
+ 
+ 	if (pixelFormat_ != formats::NV12) {
+ 		LOG(Thumbnailer, Error)
+@@ -56,6 +59,7 @@ void Thumbnailer::createThumbnail(const FrameBuffer &source,
+ 
+ 	const unsigned int sw = sourceSize_.width;
+ 	const unsigned int sh = sourceSize_.height;
++	const unsigned int ss = stride_;
+ 	const unsigned int tw = targetSize.width;
+ 	const unsigned int th = targetSize.height;
+ 
+@@ -77,17 +81,17 @@ void Thumbnailer::createThumbnail(const FrameBuffer &source,
+ 		unsigned int sourceY = (sh * y + th / 2) / th;
+ 
+ 		dstY = dst + y * tw;
+-		srcY = src + sw * sourceY;
+-		srcCb = srcC + (sourceY / 2) * sw + 0;
+-		srcCr = srcC + (sourceY / 2) * sw + 1;
++		srcY = src + ss * sourceY;
++		srcCb = srcC + (sourceY / 2) * ss + 0;
++		srcCr = srcC + (sourceY / 2) * ss + 1;
+ 
+ 		for (unsigned int x = 0; x < tw; x += 2) {
+ 			unsigned int sourceX = (sw * x + tw / 2) / tw;
+ 
+ 			dstY[x] = srcY[sourceX];
+-			dstY[tw + x] = srcY[sw + sourceX];
++			dstY[tw + x] = srcY[ss + sourceX];
+ 			dstY[x + 1] = srcY[sourceX + 1];
+-			dstY[tw + x + 1] = srcY[sw + sourceX + 1];
++			dstY[tw + x + 1] = srcY[ss + sourceX + 1];
+ 
+ 			dstC[(y / 2) * tw + x + 0] = srcCb[(sourceX / 2) * 2];
+ 			dstC[(y / 2) * tw + x + 1] = srcCr[(sourceX / 2) * 2];
+diff --git a/src/android/jpeg/thumbnailer.h b/src/android/jpeg/thumbnailer.h
+index 1b836e5..1585328 100644
+--- a/src/android/jpeg/thumbnailer.h
++++ b/src/android/jpeg/thumbnailer.h
+@@ -18,7 +18,8 @@ public:
+ 	Thumbnailer();
+ 
+ 	void configure(const libcamera::Size &sourceSize,
+-		       libcamera::PixelFormat pixelFormat);
++		       libcamera::PixelFormat pixelFormat,
++		       unsigned int stride);
+ 	void createThumbnail(const libcamera::FrameBuffer &source,
+ 			     const libcamera::Size &targetSize,
+ 			     std::vector<unsigned char> *dest);
+@@ -27,6 +28,7 @@ public:
+ private:
+ 	libcamera::PixelFormat pixelFormat_;
+ 	libcamera::Size sourceSize_;
++	unsigned int stride_;
+ 
+ 	bool valid_;
+ };
