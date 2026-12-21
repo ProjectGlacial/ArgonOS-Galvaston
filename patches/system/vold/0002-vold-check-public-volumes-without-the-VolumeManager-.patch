@@ -1,0 +1,737 @@
+From 3c05abe3b32185f2773ef87098d043c0b2096f69 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Mon, 21 Dec 2026 14:30:03 -0400
+Subject: [PATCH] vold: check public volumes without the VolumeManager lock
+
+A dirty exFAT microSD made fsck.exfat run at every start until its
+timeout (80 s on a 256 GB card). The check ran inside mount(), under the
+VolumeManager lock, so onUserStarted waited for it: the user's unlock
+took 40 s and the screen stayed black on FallbackHome for over a
+minute. The timeout killed fsck before it finished, so the card stayed
+dirty and the next start did the same again.
+
+The mount of a public volume now runs in three steps. Under the lock,
+beginCheckedMount() reads the metadata and moves the volume to checking.
+Without the lock, runCheck() checks the filesystem; one check runs at a
+time, so a vold reset that recreates the volume never starts a second
+fsck on the same device. Under the lock again, endCheckedMount() mounts
+it, unless the volume was removed or recreated meanwhile.
+
+A check that times out is remembered by filesystem type and UUID in
+/data/misc/vold/public_fsck_timeouts. The volume mounts read-only
+(state mounted_ro, which Android shows as read-only), and later starts
+mount it read-only without a check, until the volume is clean (repaired
+on a computer) or a week has passed. This applies to vfat, exfat and
+ntfs; ntfs's check now has the same timeout as the others, and ext4 mounts
+read-only too. Read-only volumes count as mounted for unmount, format,
+removal and path lookups.
+
+Change-Id: I6221549eec4b05435c2e8207f5b1c4b040725254
+---
+ VoldNativeService.cpp  |  47 ++++++++---
+ VoldNativeService.h    |   6 ++
+ VolumeManager.cpp      |   8 +-
+ fs/Exfat.cpp           |  18 +++--
+ fs/Exfat.h             |   4 +-
+ fs/Ntfs.cpp            |  15 +++-
+ fs/Ntfs.h              |   2 +-
+ fs/Vfat.cpp            |   2 +-
+ fs/Vfat.h              |   2 +
+ model/PublicVolume.cpp | 175 ++++++++++++++++++++++++++++++++++++-----
+ model/PublicVolume.h   |  29 +++++++
+ model/VolumeBase.cpp   |  27 ++++++-
+ model/VolumeBase.h     |  12 +++
+ 13 files changed, 294 insertions(+), 53 deletions(-)
+
+diff --git a/VoldNativeService.cpp b/VoldNativeService.cpp
+index 5950926..73e1425 100644
+--- a/VoldNativeService.cpp
++++ b/VoldNativeService.cpp
+@@ -40,6 +40,7 @@
+ #include "VoldNativeServiceValidation.h"
+ #include "VoldUtil.h"
+ #include "VolumeManager.h"
++#include "model/PublicVolume.h"
+ #include "WriteBooster.h"
+ #include "cryptfs.h"
+ #include "incfs.h"
+@@ -277,25 +278,47 @@ binder::Status VoldNativeService::mount(
+         const android::sp<android::os::IVoldMountCallback>& callback) {
+     ENFORCE_SYSTEM_OR_ROOT;
+     CHECK_ARGUMENT_ID(volId);
+-    ACQUIRE_LOCK;
+ 
+-    auto vol = VolumeManager::Instance()->findVolume(volId);
+-    if (vol == nullptr) {
+-        return error("Failed to find volume " + volId);
++    std::shared_ptr<VolumeBase> vol;
++    PublicVolume::FsCheck check;
++    {
++        ACQUIRE_LOCK;
++        vol = VolumeManager::Instance()->findVolume(volId);
++        if (vol == nullptr) {
++            return error("Failed to find volume " + volId);
++        }
++
++        vol->setMountFlags(mountFlags);
++        vol->setMountUserId(mountUserId);
++
++        bool isPublic = vol->getType() == VolumeBase::Type::kPublic;
++        if (!isPublic || static_cast<PublicVolume*>(vol.get())->beginCheckedMount(&check) != OK) {
++            return mountLocked(vol, callback);
++        }
+     }
+ 
+-    vol->setMountFlags(mountFlags);
+-    vol->setMountUserId(mountUserId);
++    // A public volume's filesystem check runs without the lock (#471): an exFAT card that took 80 s
++    // to check held every other call of vold, and with them the start and unlock of the user.
++    PublicVolume::CheckOutcome outcome = PublicVolume::runCheck(check);
+ 
++    ACQUIRE_LOCK;
++    if (VolumeManager::Instance()->findVolume(volId) != vol) {
++        // Removed, or recreated by a reset, while it was being checked.
++        return error("Volume " + volId + " went away during its check");
++    }
+     vol->setMountCallback(callback);
+-    int res = vol->mount();
++    int res = static_cast<PublicVolume*>(vol.get())->endCheckedMount(outcome);
+     vol->setMountCallback(nullptr);
++    return translate(res);
++}
+ 
+-    if (res != OK) {
+-        return translate(res);
+-    }
+-
+-    return translate(OK);
++binder::Status VoldNativeService::mountLocked(
++        const std::shared_ptr<VolumeBase>& vol,
++        const android::sp<android::os::IVoldMountCallback>& callback) {
++    vol->setMountCallback(callback);
++    int res = vol->mount();
++    vol->setMountCallback(nullptr);
++    return translate(res);
+ }
+ 
+ binder::Status VoldNativeService::unmount(const std::string& volId) {
+diff --git a/VoldNativeService.h b/VoldNativeService.h
+index 366f6ac..ca2af97 100644
+--- a/VoldNativeService.h
++++ b/VoldNativeService.h
+@@ -21,6 +21,7 @@
+ #include <binder/BinderService.h>
+ 
+ #include "android/os/BnVold.h"
++#include "model/VolumeBase.h"
+ 
+ namespace android {
+ namespace vold {
+@@ -173,6 +174,11 @@ class VoldNativeService : public BinderService<VoldNativeService>, public os::Bn
+     binder::Status setWriteBoosterBufferFlush(bool enable, bool* _aidl_return);
+     binder::Status setWriteBoosterBufferOn(bool enable, bool* _aidl_return);
+     binder::Status getWriteBoosterLifeTimeEstimate(int32_t* _aidl_return);
++
++  private:
++    /* mount() of a volume whose check runs under the VolumeManager lock, which the caller holds. */
++    binder::Status mountLocked(const std::shared_ptr<VolumeBase>& vol,
++                               const android::sp<android::os::IVoldMountCallback>& callback);
+ };
+ 
+ }  // namespace vold
+diff --git a/VolumeManager.cpp b/VolumeManager.cpp
+index b4fc679..4620705 100644
+--- a/VolumeManager.cpp
++++ b/VolumeManager.cpp
+@@ -524,7 +524,7 @@ int VolumeManager::onUserStarted(userid_t userId) {
+             listVolumes(VolumeBase::Type::kPublic, public_vols);
+             for (const std::string& id : public_vols) {
+                 PublicVolume *pvol = static_cast<PublicVolume *>(findVolume(id).get());
+-                if (pvol->getState() != VolumeBase::State::kMounted) {
++                if (!pvol->isMounted()) {
+                     continue;
+                 }
+                 if (pvol->isVisible() == 0) {
+@@ -574,7 +574,7 @@ int VolumeManager::onUserStopped(userid_t userId) {
+             listVolumes(VolumeBase::Type::kPublic, public_vols);
+             for (const std::string &id: public_vols) {
+                 PublicVolume *pvol = static_cast<PublicVolume *>(findVolume(id).get());
+-                if (pvol->getState() != VolumeBase::State::kMounted) {
++                if (!pvol->isMounted()) {
+                     continue;
+                 }
+                 if (pvol->isVisible() == 0) {
+@@ -1174,7 +1174,7 @@ int VolumeManager::setupAppDir(const std::string& path, int32_t appUid, bool fix
+ 
+     // Find the volume it belongs to
+     auto filter_fn = [&](const VolumeBase& vol) {
+-        if (vol.getState() != VolumeBase::State::kMounted) {
++        if (!vol.isMounted()) {
+             // The volume must be mounted
+             return false;
+         }
+@@ -1249,7 +1249,7 @@ int VolumeManager::createObb(const std::string& sourcePath, int32_t ownerGid,
+     // Convert to lower filesystem path
+     if (StartsWith(sourcePath, "/storage/")) {
+         auto filter_fn = [&](const VolumeBase& vol) {
+-            if (vol.getState() != VolumeBase::State::kMounted) {
++            if (!vol.isMounted()) {
+                 // The volume must be mounted
+                 return false;
+             }
+diff --git a/fs/Exfat.cpp b/fs/Exfat.cpp
+index b754df6..b088e39 100644
+--- a/fs/Exfat.cpp
++++ b/fs/Exfat.cpp
+@@ -48,7 +48,7 @@ bool IsSupported() {
+            IsFilesystemSupported("exfat");
+ }
+ 
+-static bool NeedsCheck(const std::string& source) {
++bool NeedsCheck(const std::string& source) {
+     android::base::unique_fd fd(TEMP_FAILURE_RETRY(open(source.c_str(), O_RDONLY | O_CLOEXEC)));
+     if (fd < 0) {
+         PLOG(WARNING) << "Unable to open " << source << " to read volume flags";
+@@ -89,6 +89,10 @@ status_t Check(const std::string& source) {
+     } else if (rc == 1) {
+         LOG(INFO) << "Filesystem errors corrected";
+         return 0;
++    } else if (rc == ETIMEDOUT) {
++        LOG(ERROR) << "Check timed out";
++        errno = ETIMEDOUT;
++        return -1;
+     } else {
+         LOG(ERROR) << "Check failed (code " << rc << ")";
+         errno = EIO;
+@@ -97,8 +101,11 @@ status_t Check(const std::string& source) {
+ }
+ 
+ status_t DoMount(const std::string& source, const std::string& target, int ownerUid, int ownerGid,
+-                 int permMask) {
++                 int permMask, bool readOnly) {
+     int mountFlags = MS_NODEV | MS_NOSUID | MS_DIRSYNC | MS_NOATIME | MS_NOEXEC;
++    if (readOnly) {
++        mountFlags |= MS_RDONLY;
++    }
+     auto mountData = android::base::StringPrintf("uid=%d,gid=%d,fmask=%o,dmask=%o", ownerUid,
+                                                  ownerGid, permMask, permMask);
+ 
+@@ -121,18 +128,19 @@ struct mount_args {
+     int ownerUid;
+     int ownerGid;
+     int permMask;
++    bool readOnly;
+ };
+ 
+ int DoMountWrapper(void* args) {
+     struct mount_args* m_args = (struct mount_args*)args;
+ 
+     return DoMount(m_args->source, m_args->target, m_args->ownerUid, m_args->ownerGid,
+-                   m_args->permMask);
++                   m_args->permMask, m_args->readOnly);
+ }
+ 
+ status_t Mount(const std::string& source, const std::string& target, int ownerUid, int ownerGid,
+-               int permMask) {
+-    struct mount_args args = {source, target, ownerUid, ownerGid, permMask};
++               int permMask, bool readOnly) {
++    struct mount_args args = {source, target, ownerUid, ownerGid, permMask, readOnly};
+     return ForkTimeout(DoMountWrapper, &args, kUntrustedMountSleepTime);
+ }
+ 
+diff --git a/fs/Exfat.h b/fs/Exfat.h
+index 768d8a5..b9b4fe4 100644
+--- a/fs/Exfat.h
++++ b/fs/Exfat.h
+@@ -27,9 +27,11 @@ namespace exfat {
+ 
+ bool IsSupported();
+ 
++/* Whether the volume is marked dirty or failing, the state a check repairs. */
++bool NeedsCheck(const std::string& source);
+ status_t Check(const std::string& source);
+ status_t Mount(const std::string& source, const std::string& target, int ownerUid, int ownerGid,
+-               int permMask);
++               int permMask, bool readOnly = false);
+ status_t Format(const std::string& source);
+ 
+ }  // namespace exfat
+diff --git a/fs/Ntfs.cpp b/fs/Ntfs.cpp
+index 6be65bc..f1b465f 100644
+--- a/fs/Ntfs.cpp
++++ b/fs/Ntfs.cpp
+@@ -47,10 +47,16 @@ status_t Check(const std::string& source) {
+     cmd.push_back("-n");
+     cmd.push_back(source);
+ 
+-    int rc = ForkExecvp(cmd, nullptr, sFsckUntrustedContext);
++    // With a timeout like the other untrusted checks: a large or damaged volume held the mount, and
++    // with it the VolumeManager lock, for as long as the check ran (#471).
++    int rc = ForkExecvpTimeout(cmd, GetUntrustedFsckTimeout(source), sFsckUntrustedContext);
+     if (rc == 0) {
+         LOG(INFO) << "Check OK";
+         return 0;
++    } else if (rc == ETIMEDOUT) {
++        LOG(ERROR) << "Check timed out";
++        errno = ETIMEDOUT;
++        return -1;
+     } else {
+         LOG(ERROR) << "Check failed (code " << rc << ")";
+         errno = EIO;
+@@ -59,10 +65,11 @@ status_t Check(const std::string& source) {
+ }
+ 
+ status_t Mount(const std::string& source, const std::string& target, int ownerUid, int ownerGid,
+-               int permMask) {
+-    auto mountData = android::base::StringPrintf("utf8,uid=%d,gid=%d,fmask=%o,dmask=%o,"
++               int permMask, bool readOnly) {
++    auto mountData = android::base::StringPrintf("%sutf8,uid=%d,gid=%d,fmask=%o,dmask=%o,"
+                                                  "shortname=mixed,nodev,nosuid,dirsync,noatime,"
+-                                                 "noexec", ownerUid, ownerGid, permMask, permMask);
++                                                 "noexec", readOnly ? "ro," : "", ownerUid,
++                                                 ownerGid, permMask, permMask);
+ 
+     std::vector<std::string> cmd;
+     cmd.push_back(kMountPath);
+diff --git a/fs/Ntfs.h b/fs/Ntfs.h
+index 2f002b2..df6137e 100644
+--- a/fs/Ntfs.h
++++ b/fs/Ntfs.h
+@@ -29,7 +29,7 @@ bool IsSupported();
+ 
+ status_t Check(const std::string& source);
+ status_t Mount(const std::string& source, const std::string& target, int ownerUid, int ownerGid,
+-               int permMask);
++               int permMask, bool readOnly = false);
+ status_t Format(const std::string& source);
+ 
+ }  // namespace ntfs
+diff --git a/fs/Vfat.cpp b/fs/Vfat.cpp
+index 00bb8ef..0af07f2 100644
+--- a/fs/Vfat.cpp
++++ b/fs/Vfat.cpp
+@@ -65,7 +65,7 @@ bool IsSupported() {
+ }
+ 
+ // Linux marks the volume dirty in the boot sector, fsck_msdos only checks FAT[1].
+-static bool IsDirty(const std::string& source) {
++bool IsDirty(const std::string& source) {
+     android::base::unique_fd fd(TEMP_FAILURE_RETRY(open(source.c_str(), O_RDONLY | O_CLOEXEC)));
+     if (fd < 0) {
+         PLOG(WARNING) << "Unable to open " << source << " to read volume state";
+diff --git a/fs/Vfat.h b/fs/Vfat.h
+index 2030067..3d889fa 100644
+--- a/fs/Vfat.h
++++ b/fs/Vfat.h
+@@ -27,6 +27,8 @@ namespace vfat {
+ 
+ bool IsSupported();
+ 
++/* Whether Linux left the volume marked dirty, the state a check repairs. */
++bool IsDirty(const std::string& source);
+ status_t Check(const std::string& source);
+ status_t Mount(const std::string& source, const std::string& target, bool ro, bool remount,
+                bool executable, int ownerUid, int ownerGid, int permMask, bool createLost);
+diff --git a/model/PublicVolume.cpp b/model/PublicVolume.cpp
+index bf7aaa6..48fad21 100644
+--- a/model/PublicVolume.cpp
++++ b/model/PublicVolume.cpp
+@@ -26,8 +26,10 @@
+ #include "fs/Ntfs.h"
+ #include "fs/Vfat.h"
+ 
++#include <android-base/file.h>
+ #include <android-base/logging.h>
+ #include <android-base/properties.h>
++#include <android-base/strings.h>
+ #include <android-base/stringprintf.h>
+ #include <cutils/fs.h>
+ #include <private/android_filesystem_config.h>
+@@ -40,6 +42,11 @@
+ #include <sys/sysmacros.h>
+ #include <sys/types.h>
+ #include <sys/wait.h>
++#include <time.h>
++
++#include <map>
++#include <mutex>
++#include <sstream>
+ #include <android_vold_flags.h>
+ 
+ using android::base::GetBoolProperty;
+@@ -53,6 +60,76 @@ static const char* kSdcardFsPath = "/system/bin/sdcard";
+ 
+ static const char* kAsecPath = "/mnt/secure/asec";
+ 
++namespace {
++
++/*
++ * Public filesystems whose check ran out of time, as "<type>:<uuid> <seconds since the epoch>" lines
++ * (#471). Such a volume is mounted read-only without a check until it is clean (repaired on another
++ * computer) or a week has passed: a check that was killed before it finished left the volume as
++ * dirty as before, so it ran the full time again at every start.
++ */
++constexpr char kTimedOutChecks[] = "/data/misc/vold/public_fsck_timeouts";
++constexpr time_t kRecheckAfterSeconds = 7 * 24 * 60 * 60;
++
++using TimedOutChecks = std::map<std::string, time_t>;
++
++TimedOutChecks ReadTimedOutChecks() {
++    TimedOutChecks checks;
++    std::string text;
++    if (!android::base::ReadFileToString(kTimedOutChecks, &text)) return checks;
++    time_t now = time(nullptr);
++    for (const auto& line : android::base::Split(text, "\n")) {
++        std::istringstream fields(line);
++        std::string key;
++        long long when = 0;
++        if (!(fields >> key >> when)) continue;
++        if (now - when < kRecheckAfterSeconds) checks[key] = static_cast<time_t>(when);
++    }
++    return checks;
++}
++
++void WriteTimedOutChecks(const TimedOutChecks& checks) {
++    std::string text;
++    for (const auto& [key, when] : checks) {
++        text += StringPrintf("%s %lld\n", key.c_str(), static_cast<long long>(when));
++    }
++    if (!android::base::WriteStringToFile(text, kTimedOutChecks, 0600, AID_ROOT, AID_ROOT)) {
++        PLOG(WARNING) << "Unable to write " << kTimedOutChecks;
++    }
++}
++
++void RememberTimedOutCheck(const std::string& key) {
++    TimedOutChecks checks = ReadTimedOutChecks();
++    checks[key] = time(nullptr);
++    WriteTimedOutChecks(checks);
++}
++
++void ForgetTimedOutCheck(const std::string& key) {
++    TimedOutChecks checks = ReadTimedOutChecks();
++    if (checks.erase(key)) WriteTimedOutChecks(checks);
++}
++
++/* Whether the filesystem still carries the dirty mark a check clears; true when it has none to read. */
++bool NeedsRepair(const PublicVolume::FsCheck& check) {
++    if (check.fsType == "exfat") return exfat::NeedsCheck(check.devPath);
++    if (check.fsType == "vfat") return vfat::IsDirty(check.devPath);
++    return true;
++}
++
++int CheckFilesystem(const PublicVolume::FsCheck& check) {
++    if (check.fsType == "exfat") return exfat::Check(check.devPath);
++    if (check.fsType == "ext4") return ext4::Check(check.devPath, check.rawPath, false);
++    if (check.fsType == "f2fs") return f2fs::Check(check.devPath, false);
++    if (check.fsType == "ntfs") return ntfs::Check(check.devPath);
++    if (check.fsType == "vfat") return vfat::Check(check.devPath);
++    if (check.fsType != "iso9660" && check.fsType != "udf") {
++        LOG(WARNING) << check.devPath << " unsupported filesystem check, skipping";
++    }
++    return 0;
++}
++
++}  // namespace
++
+ PublicVolume::PublicVolume(dev_t device, const std::string& fstype /* = "" */,
+         const std::string& mntopts /* = "" */)
+         : VolumeBase(Type::kPublic), mDevice(device),
+@@ -112,6 +189,68 @@ std::string PublicVolume::getStableName() {
+     return stableName;
+ }
+ 
++status_t PublicVolume::beginCheckedMount(FsCheck* check) {
++    readMetadata();
++    if (!IsFilesystemSupported(mFsType)) {
++        // The plain mount reports it, as before.
++        return -ENOTSUP;
++    }
++    status_t res = beginMount();
++    if (res != OK) {
++        return res;
++    }
++    // ext4's check replays the journal through this mount point.
++    std::string rawPath = StringPrintf("/mnt/media_rw/%s", getStableName().c_str());
++    if (fs_prepare_dir(rawPath.c_str(), 0700, AID_ROOT, AID_ROOT)) {
++        PLOG(WARNING) << getId() << " failed to create mount point before its check";
++    }
++    *check = {mDevPath, rawPath, mFsType, mFsUuid};
++    return OK;
++}
++
++PublicVolume::CheckOutcome PublicVolume::runCheck(const FsCheck& check) {
++    // One check at a time: a reset of vold during a check recreates the volume and mounts it again,
++    // and two checks must never repair the same device at once.
++    static std::mutex sCheckLock;
++    std::lock_guard<std::mutex> lock(sCheckLock);
++
++    std::string key = check.fsType + ":" + check.fsUuid;
++    bool hasKey = !check.fsUuid.empty();
++    if (hasKey && ReadTimedOutChecks().count(key)) {
++        if (NeedsRepair(check)) {
++            LOG(WARNING) << check.devPath << ": its check timed out on an earlier start; mounting "
++                         << "read-only without a check until it is repaired on a computer";
++            return CheckOutcome::kSkipped;
++        }
++        ForgetTimedOutCheck(key);
++    }
++
++    int res = CheckFilesystem(check);
++    int error = errno;
++    if (res == 0) {
++        if (hasKey) ForgetTimedOutCheck(key);
++        return CheckOutcome::kPassed;
++    }
++    if (error == ETIMEDOUT) {
++        LOG(ERROR) << check.devPath << ": check timed out; mounting read-only. Repair the volume "
++                   << "on a computer (chkdsk, fsck) to write to it again";
++        if (hasKey) RememberTimedOutCheck(key);
++        return CheckOutcome::kTimedOut;
++    }
++    return CheckOutcome::kFailed;
++}
++
++status_t PublicVolume::endCheckedMount(CheckOutcome outcome) {
++    mCheckOutcome = outcome;
++    status_t res = endMount();
++    mCheckOutcome.reset();
++    return res;
++}
++
++bool PublicVolume::isMountedReadOnly() const {
++    return mReadOnly;
++}
++
+ status_t PublicVolume::doCreate() {
+     return CreateDeviceNode(mDevPath, mDevice);
+ }
+@@ -122,6 +261,7 @@ status_t PublicVolume::doDestroy() {
+ 
+ status_t PublicVolume::doMount() {
+     bool isVisible = isVisibleForWrite();
++    mReadOnly = false;
+     readMetadata();
+ 
+     if (!IsFilesystemSupported(mFsType)) {
+@@ -150,32 +290,25 @@ status_t PublicVolume::doMount() {
+         return -errno;
+     }
+ 
+-    int ret = 0;
+-    if (mFsType == "exfat") {
+-        ret = exfat::Check(mDevPath);
+-    } else if (mFsType == "ext4") {
+-        ret = ext4::Check(mDevPath, mRawPath, false);
+-    } else if (mFsType == "f2fs") {
+-        ret = f2fs::Check(mDevPath, false);
+-    } else if (mFsType == "ntfs") {
+-        ret = ntfs::Check(mDevPath);
+-    } else if (mFsType == "vfat") {
+-        ret = vfat::Check(mDevPath);
+-    } else if (mFsType == "iso9660" || mFsType == "udf") {
+-        // do nothing
+-    } else {
+-        LOG(WARNING) << getId() << " unsupported filesystem check, skipping";
+-    }
+-    if (ret) {
++    // The check already ran outside the lock when the mount came through beginCheckedMount().
++    CheckOutcome outcome = mCheckOutcome ? *mCheckOutcome
++                                         : runCheck({mDevPath, mRawPath, mFsType, mFsUuid});
++    if (outcome == CheckOutcome::kFailed) {
+         LOG(ERROR) << getId() << " failed filesystem check";
+         return -EIO;
+     }
++    mReadOnly = outcome == CheckOutcome::kTimedOut || outcome == CheckOutcome::kSkipped;
++    if (mReadOnly && mFsType == "f2fs") {
++        LOG(WARNING) << getId() << " f2fs has no read-only mount here; mounting it read-write";
++        mReadOnly = false;
++    }
+ 
++    int ret = 0;
+     if (mFsType == "exfat") {
+         ret = exfat::Mount(mDevPath, mRawPath, AID_ROOT,
+-                 (isVisible ? AID_MEDIA_RW : AID_EXTERNAL_STORAGE), 0007);
++                 (isVisible ? AID_MEDIA_RW : AID_EXTERNAL_STORAGE), 0007, mReadOnly);
+     } else if (mFsType == "ext4") {
+-        ret = ext4::Mount(mDevPath, mRawPath, false, false, true, mMntOpts,
++        ret = ext4::Mount(mDevPath, mRawPath, mReadOnly, false, true, mMntOpts,
+                 false, true);
+     } else if (mFsType == "f2fs") {
+         ret = f2fs::Mount(mDevPath, mRawPath, mMntOpts, false, true);
+@@ -183,9 +316,9 @@ status_t PublicVolume::doMount() {
+         ret = iso9660::Mount(mDevPath, mRawPath, AID_MEDIA_RW, AID_MEDIA_RW);
+     } else if (mFsType == "ntfs") {
+         ret = ntfs::Mount(mDevPath, mRawPath, AID_ROOT,
+-                 (isVisible ? AID_MEDIA_RW : AID_EXTERNAL_STORAGE), 0007);
++                 (isVisible ? AID_MEDIA_RW : AID_EXTERNAL_STORAGE), 0007, mReadOnly);
+     } else if (mFsType == "vfat") {
+-        ret = vfat::Mount(mDevPath, mRawPath, false, false, false, AID_ROOT,
++        ret = vfat::Mount(mDevPath, mRawPath, mReadOnly, false, false, AID_ROOT,
+                 (isVisible ? AID_MEDIA_RW : AID_EXTERNAL_STORAGE), 0007, true);
+     } else {
+         ret = ::mount(mDevPath.c_str(), mRawPath.c_str(), mFsType.c_str(), 0, NULL);
+diff --git a/model/PublicVolume.h b/model/PublicVolume.h
+index d28b904..28e34a7 100644
+--- a/model/PublicVolume.h
++++ b/model/PublicVolume.h
+@@ -21,6 +21,8 @@
+ 
+ #include <cutils/multiuser.h>
+ 
++#include <optional>
++
+ namespace android {
+ namespace vold {
+ 
+@@ -46,10 +48,32 @@ class PublicVolume : public VolumeBase {
+     status_t bindMountForUser(userid_t user_id);
+     std::string getStableName();
+ 
++    /* What a filesystem check needs, copied so that it runs apart from the volume (#471). */
++    struct FsCheck {
++        std::string devPath;
++        std::string rawPath;
++        std::string fsType;
++        std::string fsUuid;
++    };
++
++    /* kTimedOut: the check ran out of time now; kSkipped: it ran out of time on an earlier start. */
++    enum class CheckOutcome { kPassed, kFailed, kTimedOut, kSkipped };
++
++    /*
++     * The mount of a public volume in three steps, so that its filesystem check never holds the
++     * VolumeManager lock (#471): a dirty exFAT card took 80 s to check at every start, and the
++     * user's start and unlock waited for it. beginCheckedMount() and endCheckedMount() run under
++     * the lock, runCheck() between them without it.
++     */
++    status_t beginCheckedMount(FsCheck* check);
++    static CheckOutcome runCheck(const FsCheck& check);
++    status_t endCheckedMount(CheckOutcome outcome);
++
+   protected:
+     status_t doCreate() override;
+     status_t doDestroy() override;
+     status_t doMount() override;
++    bool isMountedReadOnly() const override;
+     status_t doUnmount() override;
+     status_t doFormat(const std::string& fsType) override;
+ 
+@@ -84,6 +108,11 @@ class PublicVolume : public VolumeBase {
+     /* Mount options */
+     std::string mMntOpts;
+ 
++    /* The outcome of the check runCheck() made for the mount in progress, when it made one */
++    std::optional<CheckOutcome> mCheckOutcome;
++    /* Whether the filesystem is mounted read-only because its check timed out */
++    bool mReadOnly = false;
++
+     DISALLOW_COPY_AND_ASSIGN(PublicVolume);
+ };
+ 
+diff --git a/model/VolumeBase.cpp b/model/VolumeBase.cpp
+index e20a049..124969a 100644
+--- a/model/VolumeBase.cpp
++++ b/model/VolumeBase.cpp
+@@ -202,7 +202,7 @@ status_t VolumeBase::doCreate() {
+ status_t VolumeBase::destroy() {
+     CHECK(mCreated);
+ 
+-    if (mState == State::kMounted) {
++    if (isMounted()) {
+         unmount();
+         setState(State::kBadRemoval);
+     } else {
+@@ -224,14 +224,29 @@ status_t VolumeBase::doDestroy() {
+ }
+ 
+ status_t VolumeBase::mount() {
++    status_t res = beginMount();
++    return res == OK ? endMount() : res;
++}
++
++status_t VolumeBase::beginMount() {
+     if ((mState != State::kUnmounted) && (mState != State::kUnmountable)) {
+         LOG(WARNING) << getId() << " mount requires state unmounted or unmountable";
+         return -EBUSY;
+     }
+ 
+     setState(State::kChecking);
++    return OK;
++}
++
++status_t VolumeBase::endMount() {
++    if (mState != State::kChecking) {
++        LOG(WARNING) << getId() << " mount was not begun, or the volume changed since";
++        return -EBUSY;
++    }
++
+     status_t res = doMount();
+-    setState(res == OK ? State::kMounted : State::kUnmountable);
++    State mounted = isMountedReadOnly() ? State::kMountedReadOnly : State::kMounted;
++    setState(res == OK ? mounted : State::kUnmountable);
+ 
+     if (res == OK) {
+         doPostMount();
+@@ -241,8 +256,12 @@ status_t VolumeBase::mount() {
+ 
+ void VolumeBase::doPostMount() {}
+ 
++bool VolumeBase::isMountedReadOnly() const {
++    return false;
++}
++
+ status_t VolumeBase::unmount() {
+-    if (mState != State::kMounted) {
++    if (!isMounted()) {
+         LOG(WARNING) << getId() << " unmount requires state mounted";
+         return -EBUSY;
+     }
+@@ -261,7 +280,7 @@ status_t VolumeBase::unmount() {
+ }
+ 
+ status_t VolumeBase::format(const std::string& fsType) {
+-    if (mState == State::kMounted) {
++    if (isMounted()) {
+         unmount();
+     }
+ 
+diff --git a/model/VolumeBase.h b/model/VolumeBase.h
+index f29df65..009f385 100644
+--- a/model/VolumeBase.h
++++ b/model/VolumeBase.h
+@@ -92,6 +92,10 @@ class VolumeBase {
+     int getMountFlags() const { return mMountFlags; }
+     userid_t getMountUserId() const { return mMountUserId; }
+     State getState() const { return mState; }
++    /* Mounted, read-write or read-only (a public volume whose check timed out, #471). */
++    bool isMounted() const {
++        return mState == State::kMounted || mState == State::kMountedReadOnly;
++    }
+     const std::string& getPath() const { return mPath; }
+     const std::string& getInternalPath() const { return mInternalPath; }
+     const std::list<std::shared_ptr<VolumeBase>>& getVolumes() const { return mVolumes; }
+@@ -116,6 +120,12 @@ class VolumeBase {
+     status_t create();
+     status_t destroy();
+     status_t mount();
++    /*
++     * mount() in two steps, so that a slow filesystem check can run between them without the
++     * VolumeManager lock (#471): beginMount() moves the volume to checking, endMount() mounts it.
++     */
++    status_t beginMount();
++    status_t endMount();
+     status_t unmount();
+     status_t format(const std::string& fsType);
+ 
+@@ -130,6 +140,8 @@ class VolumeBase {
+     virtual status_t doDestroy();
+     virtual status_t doMount() = 0;
+     virtual void doPostMount();
++    /* Whether the last doMount() mounted the filesystem read-only (state mounted_ro). */
++    virtual bool isMountedReadOnly() const;
+     virtual status_t doUnmount() = 0;
+     virtual status_t doFormat(const std::string& fsType);
+ 
+-- 
+2.56.1
+
