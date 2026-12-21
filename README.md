@@ -1473,6 +1473,12 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   default and what Android's AF off gets, so the lens stays put (at 1 m, or at `LensPosition`); auto scans once per
   `AfTrigger`; continuous keeps scanning as before. The HAL still reports only AF off. `LensPosition` maps linearly
   onto the 1024 VCM steps (0 is infinity, the last step 10 cm) until lenses get a calibration.
+  The NV12 buffer the HAL adds for a JPEG stream is allocated with camera write (`camera/libcamera/patches/0010`),
+  so gralloc gives it the ImgU's 64 byte line pitch instead of the GPU's 256 (photos at 1920 or 1600 wide had a
+  green band at the bottom, #460), and the JPEG encoder reads lines of the stream's stride. The ImgU has two
+  YUV outputs (main and viewfinder): when Android asks for more YUV sizes than that, as a camera app's photo mode
+  with a preview, a YUV stream and a JPEG stream does, the HAL makes the smallest YUV stream from a larger NV12
+  one in software, centre cropped to its aspect ratio and scaled (`0011`, #466).
   The GalaxyCore GC5024 front camera of the Huawei MateBook HZ-W19 and MateBook E (#483, not tested yet) comes from
   [neariot's huawei-matebook-e-camera](https://github.com/neariot/huawei-matebook-e-camera) (GPL-2.0): its sensor
   driver (`kernel/patches/0074`, `CONFIG_VIDEO_GC5024` in `pc.config`), ipu-bridge's `GCTI5024` entry (`0075`)
