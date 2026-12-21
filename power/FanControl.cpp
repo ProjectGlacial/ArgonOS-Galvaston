@@ -232,6 +232,13 @@ int Hysteresis::apply(int celsius) {
     return *held_;
 }
 
+// Whether the driver accepts manual control at all. thinkpad_acpi takes it only when loaded with fan_control=1.
+static bool driverTakesControl(const std::string& driver) {
+    if (driver != "thinkpad") return true;
+    const std::string param = readValue("/sys/module/thinkpad_acpi/parameters/fan_control");
+    return param == "Y" || param == "1";
+}
+
 std::vector<FanDevice> findFanDevices() {
     std::vector<FanDevice> found;
     for (const std::string& hwmon : listDir(kHwmon)) {
@@ -242,8 +249,9 @@ std::vector<FanDevice> findFanDevices() {
         for (int n = 1; n <= kMaxFans; n++) {
             const std::string pwm = dir + "/pwm" + std::to_string(n);
             const std::string enable = pwm + "_enable";
-            // A driver that does not take control (thinkpad_acpi without fan_control=1) shows the file read only.
-            if (!isWritable(pwm) || !isWritable(enable)) continue;
+            // thinkpad_acpi keeps pwm1 and pwm1_enable mode 0644 even without fan_control=1 and then refuses every
+            // write with EPERM (#489: the Quiet mode was offered and never applied), so its module parameter decides.
+            if (!isWritable(pwm) || !isWritable(enable) || !driverTakesControl(driver)) continue;
             const std::string rpm = dir + "/fan" + std::to_string(n) + "_input";
             found.push_back({driver, *kind, pwm, enable, exists(rpm) ? rpm : ""});
         }

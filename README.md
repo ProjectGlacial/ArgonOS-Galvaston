@@ -2246,7 +2246,7 @@ rise at once and a fall only after 3 degrees (no hunting around a point). Safety
 
 | Driver (hwmon name) | What it allows | Here |
 |---|---|---|
-| `thinkpad` (thinkpad_acpi) | 8 levels through `pwm1`/`pwm1_enable`, only with the module's `fan_control=1` (without it the files are read only) | levels, full modes |
+| `thinkpad` (thinkpad_acpi) | 8 levels through `pwm1`/`pwm1_enable`, with the module's `fan_control=1`, set in `kernel/modules.options` (#489). Without it the files still look writable but refuse every write, so the HAL checks the parameter | levels, full modes |
 | `dell_smm` (dell-smm-hwmon) | 3 steps (off, low, high) through `pwmN` | levels, full modes |
 | `steamdeck*` (steamdeck-hwmon) | `pwm1` and `pwm1_enable`; the Deck's driver is not in this kernel tree, see below | pwm, full modes once the driver is in |
 | `it87`, `it8*`, `nct6*`, `f71*` | full PWM per channel (desktop boards: every channel with a fan and a writable enable file follows the CPU curve) | pwm, full modes |

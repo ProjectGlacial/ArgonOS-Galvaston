@@ -49,3 +49,9 @@ options btusb enable_autosuspend=0
 # 30 fps. Its full 2592x1944 mode runs below 30 fps, and libcamera's Android HAL drops YUV streams that cannot
 # reach 30 fps, so the camera would show no preview sizes.
 options gc5024 mode_1080p=1
+
+# ThinkPad fans (#489). thinkpad_acpi only lets userspace set the fan level with fan_control=1. Without it pwm1 and
+# pwm1_enable still show mode 0644 but refuse every write with EPERM, so the Quiet, Balanced and custom fan modes
+# were offered and never applied, and the firmware kept the fan running. The Power HAL hands the fan back to the
+# firmware (pwm1_enable=2) whenever the mode is Automatic.
+options thinkpad_acpi fan_control=1
