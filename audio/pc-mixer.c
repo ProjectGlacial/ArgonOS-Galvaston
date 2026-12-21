@@ -643,6 +643,14 @@ static void set_sst(struct mixer *mixer)
  * goes away, and starts over when the card's controls are made again (a codec driver bound late). A card
  * with no such enum, or none of whose microphone items has a jack control, returns at once untouched.
  *
+ * A microphone jack can have no presence detection (an ALC662's front one: Misc = NO_PRESENCE in its pin's default,
+ * so the kernel makes no "Front Mic Jack"). Such an item is not followed, and the source stayed on the rear
+ * microphone, which is known to be out, while a microphone in the front jack recorded silence. On a card with no
+ * internal microphone, while no followed jack is in, the source becomes that item (the front one when there are
+ * several). On a card with an internal microphone item ("Internal Mic") nothing changes: a jack that cannot say it
+ * is in never takes the place of a microphone that is always there. "Headset Mic" is never such an item (the Realtek
+ * headset mode follows it).
+ *
  * "Headphone Mic" is not a microphone jack (#387: a Dell's ALC3235, a Realtek ALC293 with a headset jack). It is
  * the headphone pin used as an input, and "Headphone Mic Jack" is the headphone jack's own detection (the kernel
  * names the headphone pin's jack after that input, snd_hda_jack_add_kctls). Selecting it turns the headphone pin
@@ -667,6 +675,7 @@ struct mic_jacks {
 	unsigned num_selects;
 	struct mic mics[MAX_MICS];
 	unsigned num_mics;
+	const char *undetected;	/* the microphone item without presence detection, selected while no jack is in */
 };
 
 /* The source selected when pc-mixer started, for when no microphone is left. */
@@ -700,6 +709,46 @@ static const char *source_of(struct mixer_ctl *select, const char *item)
 	return has_item(select, HEADSET_MIC) ? HEADSET_MIC : NULL;
 }
 
+static int is_front(const char *item)
+{
+	return strstr(item, "Front") != NULL;
+}
+
+static int is_internal(const char *item)
+{
+	return strstr(item, "Internal") || !strncmp(item, "Int ", 4);
+}
+
+/* Whether a followed jack selects the item (Headset Mic is the Headphone Mic jack's). */
+static int is_followed(const struct mic_jacks *jacks, const char *item)
+{
+	for (unsigned i = 0; i < jacks->num_mics; i++)
+		if (!strcmp(jacks->mics[i].source, item))
+			return 1;
+	return 0;
+}
+
+/*
+ * The microphone item that has no jack control: the front one when there are several. None on a card with an
+ * internal microphone, which stays the source while no jack is in.
+ */
+static void find_undetected_mic(struct mic_jacks *jacks)
+{
+	for (unsigned i = 0; i < mixer_ctl_get_num_enums(jacks->selects[0]); i++) {
+		const char *item = mixer_ctl_get_enum_string(jacks->selects[0], i);
+		if (!item || !strstr(item, "Mic"))
+			continue;
+		if (is_internal(item)) {
+			jacks->undetected = NULL;
+			return;
+		}
+		if (!strcmp(item, HEADPHONE_MIC) || !strcmp(item, HEADSET_MIC) || is_followed(jacks, item))
+			continue;
+		if (!jacks->undetected || (is_front(item) && !is_front(jacks->undetected)))
+			jacks->undetected = item;
+	}
+}
+
 static void add_mic(struct mixer *mixer, struct mic_jacks *jacks, const char *item)
 {
 	char name[64];
@@ -726,6 +775,7 @@ static int find_mic_jacks(struct mixer *mixer, struct mic_jacks *jacks)
 		return 0;
 	for (unsigned i = 0; i < mixer_ctl_get_num_enums(jacks->selects[0]); i++)
 		add_mic(mixer, jacks, mixer_ctl_get_enum_string(jacks->selects[0], i));
+	find_undetected_mic(jacks);
 	return jacks->num_mics > 0;
 }
 
@@ -746,11 +796,6 @@ static void select_source(const struct mic_jacks *jacks, const char *item)
 	printf("%s = %s\n", mixer_ctl_get_name(jacks->selects[0]), item);
 }
 
-static int is_front(const struct mic *mic)
-{
-	return strstr(mic->item, "Front") != NULL;
-}
-
 /* The microphone to record from among those plugged in: the front one, or else the first. NULL with none. */
 static const struct mic *plugged_mic(const struct mic_jacks *jacks)
 {
@@ -759,7 +804,7 @@ static const struct mic *plugged_mic(const struct mic_jacks *jacks)
 		const struct mic *mic = &jacks->mics[i];
 		if (!mic->plugged)
 			continue;
-		if (is_front(mic))
+		if (is_front(mic->item))
 			return mic;
 		if (!found)
 			found = mic;
@@ -775,9 +820,19 @@ static int is_plugged_item(const struct mic_jacks *jacks, const char *item)
 	return 0;
 }
 
+/* With no followed jack in, the microphone item without presence detection is selected, if the card has one. */
+static void select_undetected(const struct mic_jacks *jacks)
+{
+	if (!jacks->undetected)
+		return;
+	printf("no microphone jack is in: %s, which has no presence detection\n", jacks->undetected);
+	select_source(jacks, jacks->undetected);
+}
+
 /*
- * The first time, a plugged-in microphone is selected (the front one when both are in). After the card's
- * controls were made again, a microphone that is still selected and plugged in stays.
+ * The first time, a plugged-in microphone is selected (the front one when both are in), or else the microphone
+ * without presence detection. After the card's controls were made again, a microphone that is still selected and
+ * plugged in stays.
  */
 static void select_at_start(const struct mic_jacks *jacks)
 {
@@ -786,6 +841,8 @@ static void select_at_start(const struct mic_jacks *jacks)
 	printf("%s = %s, microphone jacks:", mixer_ctl_get_name(jacks->selects[0]), now ? now : "?");
 	for (unsigned i = 0; i < jacks->num_mics; i++)
 		printf(" %s %s", jacks->mics[i].item, jacks->mics[i].plugged ? "in" : "out");
+	if (jacks->undetected)
+		printf(", no presence detection: %s", jacks->undetected);
 	printf("\n");
 	if (!first_source[0]) {
 		if (now)
@@ -795,11 +852,14 @@ static void select_at_start(const struct mic_jacks *jacks)
 	}
 	if (mic)
 		select_source(jacks, mic->source);
+	else
+		select_undetected(jacks);
 }
 
 /*
  * Reads the jacks again after a control event. A microphone just plugged in is selected; when the one in use
- * was pulled out, another one still in is, or else the source found at the start.
+ * was pulled out, another one still in is, or else the microphone without presence detection, or else the source
+ * found at the start.
  */
 static void follow_jacks(struct mic_jacks *jacks)
 {
@@ -813,7 +873,7 @@ static void follow_jacks(struct mic_jacks *jacks)
 			continue;
 		mic->plugged = plugged;
 		printf("%s Jack %s\n", mic->item, plugged ? "in" : "out");
-		if (plugged && (!newest || is_front(mic)))
+		if (plugged && (!newest || is_front(mic->item)))
 			newest = mic;
 		if (!plugged && now && !strcmp(now, mic->source))
 			pulled = 1;
@@ -822,6 +882,8 @@ static void follow_jacks(struct mic_jacks *jacks)
 		newest = plugged_mic(jacks);
 	if (newest)
 		select_source(jacks, newest->source);
+	else if (pulled && jacks->undetected)
+		select_undetected(jacks);
 	else if (pulled)
 		select_source(jacks, first_source);
 }

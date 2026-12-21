@@ -845,6 +845,15 @@ PCM 0, `Built-In Mic` or `Wired Headset Mic`): the AIDL audio HAL maps a device 
 setting per device, so offering them as two inputs would need new HAL code. Based on PR #342 by WANID01, which
 selected `Front Mic` on every input stream from the HAL.
 
+A front microphone jack can have no presence detection (a Realtek ALC662 rev1: its pin default has
+`Misc = NO_PRESENCE`, so the kernel makes no `Front Mic Jack`). `pc-mixer 0 jacks` followed only the rear microphone,
+which stayed out, and the source stayed on `Rear Mic`: a microphone in the front jack recorded silence in Android and in
+Linux apps. On a card with no internal microphone, a microphone item without a jack control (the front one when there
+are several, never `Headset Mic` or `Headphone Mic`) is now the source while no followed jack is in, at the start and
+when the one in use is pulled; a microphone plugged into a detected jack still takes over. The log says
+`no microphone jack is in: Front Mic, which has no presence detection`. A card with an `Internal Mic` item is left as
+before, so laptops keep their internal microphone while nothing is plugged in.
+
 A laptop's headset jack is not a microphone jack of its own (#387: a Dell with an ALC3235, a Realtek ALC293). Its
 `Capture Source` has `Headphone Mic`, which is the headphone pin used as an input, and `Headphone Mic Jack` is the
 headphone jack's own detection. `pc-mixer` selected `Headphone Mic` whenever headphones went in, which puts the Realtek
