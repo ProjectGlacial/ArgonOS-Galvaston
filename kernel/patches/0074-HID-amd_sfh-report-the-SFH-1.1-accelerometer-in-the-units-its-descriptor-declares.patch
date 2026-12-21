@@ -1,0 +1,47 @@
+From: LineageOS for PCs (issue #477)
+Subject: [PATCH] HID: amd_sfh: report the SFH 1.1 accelerometer in the units its descriptor declares
+
+The accelerometer report descriptor (accel3_report_descriptor) has no
+unit item, so its axes are in g, with unit exponent 0x0E (-2):
+hid-sensor-accel-3d turns that into an IIO scale of 0.0980665 m/s2,
+one count per 0.01 g.
+
+The SFH 1.1 path divides the firmware value by 100. On a Lenovo Legion
+Go (Ryzen Z1 Extreme, DMI 83E1) standing still the three axes come out
+as 8, 1 and 4 counts (0.78, 0.10 and 0.39 m/s2) in one pose and 0, 9
+and 3 counts in another: about 9.5 counts for 1 g, ten times fewer
+than the descriptor says. The firmware value is about 1000 per g, so
+the division by 100 leaves 0.1 g per count. Userspace that only looks
+at the direction of the vector (iio-sensor-proxy) does not notice;
+Android's WindowOrientationListener drops every sample whose magnitude
+is under 1 m/s2 and never turns the screen.
+
+Divide by 10, so the value is in the 0.01 g the descriptor declares.
+It also keeps ten times more resolution.
+
+---
+ drivers/hid/amd-sfh-hid/sfh1_1/amd_sfh_desc.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/hid/amd-sfh-hid/sfh1_1/amd_sfh_desc.c b/drivers/hid/amd-sfh-hid/sfh1_1/amd_sfh_desc.c
+--- a/drivers/hid/amd-sfh-hid/sfh1_1/amd_sfh_desc.c
++++ b/drivers/hid/amd-sfh-hid/sfh1_1/amd_sfh_desc.c
+@@ -201,9 +201,13 @@
+ 			     OFFSET_SENSOR_DATA_DEFAULT;
+ 		memcpy_fromio(&accel_data, sensoraddr, sizeof(struct sfh_accel_data));
+ 		get_common_inputs(&acc_input.common_property, report_id);
+-		acc_input.in_accel_x_value = amd_sfh_float_to_int(accel_data.acceldata.x) / 100;
+-		acc_input.in_accel_y_value = amd_sfh_float_to_int(accel_data.acceldata.y) / 100;
+-		acc_input.in_accel_z_value = amd_sfh_float_to_int(accel_data.acceldata.z) / 100;
++		/*
++		 * The firmware gives about 1000 per g; the report descriptor
++		 * declares the axes in units of 0.01 g (unit exponent 0x0E).
++		 */
++		acc_input.in_accel_x_value = amd_sfh_float_to_int(accel_data.acceldata.x) / 10;
++		acc_input.in_accel_y_value = amd_sfh_float_to_int(accel_data.acceldata.y) / 10;
++		acc_input.in_accel_z_value = amd_sfh_float_to_int(accel_data.acceldata.z) / 10;
+ 		memcpy(input_report, &acc_input, sizeof(acc_input));
+ 		report_size = sizeof(acc_input);
+ 		break;
+-- 
+2.50.0
