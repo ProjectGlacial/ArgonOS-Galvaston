@@ -2709,6 +2709,21 @@ the file's first one with its CPU number, and the file's header and footer kept;
 over the originals, before zygote starts. Both are installed only when `vendor/pc-ndk-local` is there. To check on
 a running system: `adb shell grep -c ^processor /system/etc/berberis/cpuinfo.arm64.txt` gives the PC's CPU count.
 
+**Fixes to libndk_translation 37.2 r08** (`ndk-translation-fixes/`). Two bugs in the translator crashed
+WordCraft at start, and the folder holds the byte patches for both:
+
+1. The JNI and proxy trampolines leave the old `JNIEnv*` in the high bits of `x0` after a `jboolean`, `jbyte`,
+   `jchar` or `jshort` result. Rust's `jni` crate then panics with `Expected an exception after ExceptionCheck`.
+2. The heavy optimizer folds a 32-bit `lsr`/`ubfx` of a constant without truncating the constant first.
+   `mov x9, #0xffffffff00000000; lsr w0, w9, #5` gives `0xf8000000`.
+
+`python3 ndk-translation-fixes/apply_ndk_fixes.py vendor/pc-ndk-local` patches the local folder:
+
+- it only acts on the original 37.2 r08 files and does nothing when they are already patched;
+- it keeps the originals as `<library>.orig-37.2r08` outside `system/`.
+
+Its README lists every patched offset with its old and new bytes.
+
 **Old apps** that target an SDK below 24 install only after the user turns on **Settings > System > Install
 old apps** (off by default). The switch writes `Settings.Global` `pc_allow_old_apps` (Settings `pc`,
 `PcAllowOldAppsPreferenceController` in `BootLogPreferenceController.kt`), and the package manager (`InstallPackageHelper`, frameworks/base `pc`)
