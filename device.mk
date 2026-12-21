@@ -123,6 +123,10 @@ PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/rootdir/pc-clock-data.sh:$(TARGET_COPY_OUT_VENDOR)/bin/pc-clock-data.sh \
     device/pc/pc_x86_64/rootdir/excluded-input-devices.xml:$(TARGET_COPY_OUT_VENDOR)/etc/excluded-input-devices.xml
 
+# Settings > System > KernelSU: init keeps /metadata/pc-ksu.off for pc-init (a system rc file, its commands run as init).
+PRODUCT_COPY_FILES += \
+    device/pc/pc_x86_64/rootdir/pc-ksu.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/pc-ksu.rc
+
 # /vendor/etc/fstab.zram.custom -> /data/vendor/fstab.zram.custom, the size picked in Settings (#326,
 # rootdir/Android.bp, init.pc.tuning.rc).
 PRODUCT_PACKAGES += pc_fstab_zram_custom
