@@ -2,16 +2,22 @@ From: Mateus Seiboth <mateusseiboth@users.noreply.github.com>
 Subject: [PATCH] HID: ipts: stop IPTS before the system suspends
 
 The MEI controller removes its client devices from its suspend callback, so ipts_remove() ran
-inside dpm_suspend() and destroyed the HID device there. The KOBJ_REMOVE uevents of the HID
-device and of the input and hidraw nodes below it made a uevent listener's wakeup source
-active, and every s2idle attempt of a Surface Pro 7 aborted with "active wakeup source: NETLINK"
-13 ms after "Stopping IPTS" (#190).
+inside dpm_suspend(): IPTS was stopped there, while the ME was already going down, and the HID
+device destroyed (#190, #61).
 
-A PM notifier now stops IPTS and destroys the HID device at PM_SUSPEND_PREPARE, while the
-processes still run and can handle the uevents. ipts_remove() has nothing left to destroy
-during dpm_suspend(). If the suspend does not happen (an aborted attempt), PM_POST_SUSPEND
-starts IPTS again on the MEI client that stayed bound; after a real suspend the MEI bus
-probes a new client on resume, which registers its own notifier.
+A PM notifier now stops the data flow at PM_SUSPEND_PREPARE, while the ME still answers, and
+keeps the HID device. If the suspend is aborted, PM_POST_SUSPEND starts the data flow again on
+the same HID device. In a real suspend ipts_remove() destroys the HID device during
+dpm_suspend(), with user space frozen; after the resume the MEI bus probes a new client, which
+registers its own notifier.
+
+The first version destroyed the HID device at PM_SUSPEND_PREPARE as well. Android checks for
+wakeup events from the moment it writes /sys/power/wakeup_count, which comes before that
+notifier: the uevents of the removed input and hidraw nodes reached the health HAL's uevent
+socket, and the removed /dev/input nodes the input reader's inotify watch, both EPOLLWAKEUP
+wakeup sources. Every s2idle attempt of a Surface Pro 6 aborted 2 ms after "Stopping IPTS"
+(103 attempts, none suspended), and each attempt added the HID device again under a new hidraw
+node, on which iptsd was restarted (#466).
 
 This applies on top of linux-surface's ipts patch set (kernel/patches-on-surface).
 ---
@@ -32,17 +38,52 @@ diff --git a/drivers/hid/ipts/context.h b/drivers/hid/ipts/context.h
  	struct ipts_thread receiver_loop;
 +
 +	/*
-+	 * IPTS is stopped before the system suspends (see ipts_pm_notify()).
++	 * The data flow stops before the system suspends (see ipts_pm_notify()).
 +	 */
 +	struct notifier_block pm_notifier;
 +	bool suspended;
  };
  
  #endif /* IPTS_CONTEXT_H */
+diff --git a/drivers/hid/ipts/control.c b/drivers/hid/ipts/control.c
+--- a/drivers/hid/ipts/control.c
++++ b/drivers/hid/ipts/control.c
+@@ -465,6 +465,11 @@
+ 	return 0;
+ }
+ 
++int ipts_control_pause(struct ipts_context *ipts)
++{
++	return _ipts_control_stop(ipts);
++}
++
+ int ipts_control_restart(struct ipts_context *ipts)
+ {
+ 	int ret = 0;
+diff --git a/drivers/hid/ipts/control.h b/drivers/hid/ipts/control.h
+--- a/drivers/hid/ipts/control.h
++++ b/drivers/hid/ipts/control.h
+@@ -116,6 +116,16 @@
+ int ipts_control_stop(struct ipts_context *ipts);
+ 
+ /**
++ * ipts_control_pause() - Stops the data flow and keeps the HID device.
++ * @ipts: The IPTS driver context.
++ *
++ * ipts_control_start() starts the data flow again on the same HID device.
++ *
++ * Returns: 0 on success, <0 on error.
++ */
++int ipts_control_pause(struct ipts_context *ipts);
++
++/**
+  * ipts_control_restart() - Stops the device and starts it again.
+  * @ipts: The IPTS driver context.
+  *
 diff --git a/drivers/hid/ipts/main.c b/drivers/hid/ipts/main.c
 --- a/drivers/hid/ipts/main.c
 +++ b/drivers/hid/ipts/main.c
-@@ -13,8 +13,10 @@
+@@ -13,12 +13,15 @@
  #include <linux/mod_devicetable.h>
  #include <linux/module.h>
  #include <linux/mutex.h>
@@ -53,18 +94,28 @@ diff --git a/drivers/hid/ipts/main.c b/drivers/hid/ipts/main.c
  #include <linux/types.h>
  
  #include "context.h"
-@@ -39,6 +41,40 @@
+ #include "control.h"
++#include "hid.h"
+ #include "mei.h"
+ #include "receiver.h"
+ #include "spec-device.h"
+@@ -39,6 +42,45 @@
  	return dma_coerce_mask_and_coherent(&cldev->dev, DMA_BIT_MASK(32));
  }
  
 +/*
-+ * The MEI controller removes every client device when the system suspends (mei_stop() in its suspend
-+ * callback), so ipts_remove() runs inside dpm_suspend(). Destroying the HID device there sends its
-+ * KOBJ_REMOVE uevents (and those of the input and hidraw nodes below it) while devices are being
-+ * suspended, and the uevent listeners' wakeup source aborts the suspend. The HID device goes away
-+ * here instead, before the processes freeze, so the listeners handle the uevents while the system
-+ * is still running. When the suspend fails or is aborted the MEI client stays bound and IPTS is
-+ * started again; after a real suspend the MEI bus probes a fresh client on resume.
++ * Android checks for wakeup events from the moment it writes /sys/power/wakeup_count, before
++ * PM_SUSPEND_PREPARE. Destroying the HID device here removed its input and hidraw nodes: their
++ * uevents reached the health HAL's uevent socket and the removed nodes the input reader's inotify
++ * watch on /dev/input, both wakeup sources (EPOLLWAKEUP), and every s2idle attempt of a Surface Pro 6
++ * aborted 2 ms later with "last active wakeup source: eventpoll" (#466). Each aborted attempt also
++ * added the HID device again under a new hidraw node, and iptsd was restarted on it.
++ *
++ * Only the data flow stops here, while the ME still answers its commands (#61); the HID device
++ * stays. If the suspend is aborted, PM_POST_SUSPEND starts the data flow again on the same device
++ * and nothing is removed or added. In a real suspend the MEI controller removes its client devices
++ * from its suspend callback, and ipts_remove() destroys the HID device then, with user space frozen.
++ * After the resume the MEI bus probes a new client, which registers its own notifier.
 + */
 +static int ipts_pm_notify(struct notifier_block *nb, unsigned long action, void *data)
 +{
@@ -73,9 +124,9 @@ diff --git a/drivers/hid/ipts/main.c b/drivers/hid/ipts/main.c
 +
 +	switch (action) {
 +	case PM_SUSPEND_PREPARE:
-+		ret = ipts_control_stop(ipts);
++		ret = ipts_control_pause(ipts);
 +		if (ret)
-+			dev_err(ipts->dev, "Failed to stop IPTS for suspend: %d\n", ret);
++			dev_err(ipts->dev, "Failed to pause IPTS for suspend: %d\n", ret);
 +		ipts->suspended = true;
 +		break;
 +	case PM_POST_SUSPEND:
@@ -94,7 +145,7 @@ diff --git a/drivers/hid/ipts/main.c b/drivers/hid/ipts/main.c
  static int ipts_probe(struct mei_cl_device *cldev, const struct mei_cl_device_id *id)
  {
  	int ret = 0;
-@@ -85,6 +121,11 @@
+@@ -85,6 +127,11 @@
  		return ret;
  	}
  
@@ -106,20 +157,21 @@ diff --git a/drivers/hid/ipts/main.c b/drivers/hid/ipts/main.c
  	return 0;
  }
  
-@@ -100,9 +141,13 @@
+@@ -100,7 +147,16 @@
  
  	ipts = mei_cldev_get_drvdata(cldev);
  
 -	ret = ipts_control_stop(ipts);
--	if (ret)
--		dev_err(&cldev->dev, "Failed to stop IPTS: %d\n", ret);
 +	unregister_pm_notifier(&ipts->pm_notifier);
 +
-+	if (!ipts->suspended) {
++	/*
++	 * After PM_SUSPEND_PREPARE the data flow has stopped already; only the HID device is left.
++	 */
++	if (ipts->suspended)
++		ret = ipts_hid_free(ipts);
++	else
 +		ret = ipts_control_stop(ipts);
-+		if (ret)
-+			dev_err(&cldev->dev, "Failed to stop IPTS: %d\n", ret);
-+	}
++
+ 	if (ret)
+ 		dev_err(&cldev->dev, "Failed to stop IPTS: %d\n", ret);
  
- 	mei_cldev_disable(cldev);
- }
