@@ -1122,8 +1122,11 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   means the hub has nothing new. `ueventd.rc` gives the HAL (user `system`) the node, `buffer/enable`,
   `scan_elements/*_en` and `sampling_frequency`. `setprop persist.vendor.pc.sensors.iio_buffer 0` goes back
   to the sysfs reads. AMD SFH 1.1 (PCI `1022:164a`, the Legion Go) gave the accelerometer ten times too
-  small (0.93 m/s² at rest), so Android dropped every sample as free fall; kernel patch `0074` divides the
+  small (0.93 m/s² at rest), so Android dropped every sample as free fall; kernel patch `0077` divides the
   firmware value by 10 instead of 100, the 0.01 g its report descriptor declares.
+  A sample whose magnitude is outside 9.81 ± 4 m/s² (WindowOrientationListener takes it as accelerating and
+  proposes no rotation) is logged with its raw values, scale, offset and whether it came from the buffer or
+  sysfs, at most once every 10 s per sensor (`logcat -s sensors-pc`).
 - **Memory cards and internal eMMC**: `rootdir/fstab.pc` lists `/devices/*/mmc_host/*` for card readers, and an
   internal eMMC sits under the same path, so a sysfs pattern cannot tell them apart (#85: vold partitioned the
   disk the PC runs from). Our `system/vold` patch (`patches/system/vold`) ignores a disk when its

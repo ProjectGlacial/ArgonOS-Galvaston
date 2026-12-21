@@ -74,8 +74,10 @@ struct Channel {
     double scale = 1;
     double offset = 0;
 
+    std::optional<double> readRaw() const { return readNumber(path); }
+
     std::optional<double> read() const {
-        auto raw = readNumber(path);
+        auto raw = readRaw();
         if (!raw) return std::nullopt;
         return (*raw + offset) * scale;
     }
@@ -183,6 +185,7 @@ class IioAccelerometer : public Sensor {
         if (mSamples++ < kLoggedSamples) {
             ALOGI("%s: accelerometer sample x=%.2f y=%.2f z=%.2f", mDir.c_str(), in[0], in[1], in[2]);
         }
+        logOddMagnitude(in);
         // IIO reports the gravity vector (an upright tablet reads -g on y), Android the force that
         // holds the device up (+g on y): the axes are the same, the sign is the opposite.
         std::array<float, 3> out;
@@ -215,10 +218,34 @@ class IioAccelerometer : public Sensor {
     }
 
   private:
+    // A device at rest reads 1 g. Outside 9.81 +- 4 m/s2 WindowOrientationListener takes it as
+    // accelerating (or free falling) and proposes no rotation, so such samples go to the log with
+    // what they were made from: the raw values, the scale and the way they were read. At most one
+    // line every 10 s, so a hub stuck on a wrong value does not flood the log (#479).
+    void logOddMagnitude(const std::array<float, 3>& in) {
+        constexpr double kTolerance = 4.0;
+        constexpr auto kInterval = std::chrono::seconds(10);
+        const double magnitude = std::sqrt(static_cast<double>(in[0]) * in[0] +
+                                           static_cast<double>(in[1]) * in[1] +
+                                           static_cast<double>(in[2]) * in[2]);
+        if (std::fabs(magnitude - kStandardGravity) <= kTolerance) return;
+        const auto now = std::chrono::steady_clock::now();
+        if (mOddLogged && now - mLastOddLog < kInterval) return;
+        mOddLogged = true;
+        mLastOddLog = now;
+        ALOGW("%s: |a|=%.2f m/s2 outside %.2f +- %.0f: x=%.2f y=%.2f z=%.2f, raw %g %g %g, scale "
+              "%g %g %g, offset %g %g %g, read from %s",
+              mDir.c_str(), magnitude, kStandardGravity, kTolerance, in[0], in[1], in[2], mLastRaw[0],
+              mLastRaw[1], mLastRaw[2], mAxes[0].scale, mAxes[1].scale, mAxes[2].scale,
+              mAxes[0].offset, mAxes[1].offset, mAxes[2].offset, mLastSource);
+    }
+
     void readChannels(std::array<float, 3>& in) {
+        mLastSource = "sysfs";
         for (size_t i = 0; i < in.size(); i++) {
-            if (auto value = mAxes[i].read()) {
-                in[i] = static_cast<float>(*value);
+            if (auto raw = mAxes[i].readRaw()) {
+                mLastRaw[i] = *raw;
+                in[i] = static_cast<float>((*raw + mAxes[i].offset) * mAxes[i].scale);
             } else if (mReadFailures++ < kLoggedSamples) {
                 ALOGW("%s: cannot read %s", mDir.c_str(), mAxes[i].path.c_str());
             }
@@ -231,10 +258,15 @@ class IioAccelerometer : public Sensor {
         std::lock_guard<std::mutex> lock(mBufferMutex);
         if (!mBufferOn) return false;
         auto raw = mBuffer->readNewest();
-        if (!raw) return mHaveScan;
+        if (!raw) {
+            // The last scan's values stay; the log says no new one came.
+            if (mHaveScan) mLastSource = "buffer (no new scan)";
+            return mHaveScan;
+        }
+        mLastSource = "buffer";
         for (size_t i = 0; i < in.size(); i++) {
-            in[i] = static_cast<float>((static_cast<double>((*raw)[i]) + mAxes[i].offset) *
-                                       mAxes[i].scale);
+            mLastRaw[i] = static_cast<double>((*raw)[i]);
+            in[i] = static_cast<float>((mLastRaw[i] + mAxes[i].offset) * mAxes[i].scale);
         }
         mHaveScan = true;
         return true;
@@ -262,6 +294,11 @@ class IioAccelerometer : public Sensor {
     static constexpr int kLoggedSamples = 5;
     int mSamples = 0;
     int mReadFailures = 0;
+    // What the last sample was made from, for logOddMagnitude().
+    std::array<double, 3> mLastRaw = {0, 0, 0};
+    const char* mLastSource = "none";
+    bool mOddLogged = false;
+    std::chrono::steady_clock::time_point mLastOddLog;
     // Taken by the run thread (inside mRunMutex) and by activate(), which never holds mRunMutex then.
     std::mutex mBufferMutex;
     std::unique_ptr<IioBuffer> mBuffer;
