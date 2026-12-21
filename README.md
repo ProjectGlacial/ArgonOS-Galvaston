@@ -1087,6 +1087,13 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
 - **Processor**: Android's x86_64 build needs SSSE3, SSE4.1, **SSE4.2** and **POPCNT** (Intel Core 1st
   generation or newer, AMD Bulldozer or Jaguar or newer). A Core 2 starts the kernel and then panics when
   `init` meets an unknown instruction (`Attempted to kill init! exitcode=0x00000004`).
+- **TSC on the Samsung Chromebook 3** (#425, DMI `GOOGLE Celes`, Braswell N3060): the kernel marks the TSC of
+  every Atom SoC reliable, which turns off the clocksource watchdog. On this board `CLOCK_MONOTONIC` went back a
+  few milliseconds at a time (`Binder ... took 18446744073709551615ms` in logcat, once a system_server crash in
+  `AttributedOp.finishOrPause`). Kernel patch `0078` leaves its TSC under the watchdog (the ACPI PM timer, HPET is
+  off on Braswell): when the two cores' TSCs disagree, the kernel logs `Marking clocksource tsc unstable due to
+  inter CPU skew` and moves to `acpi_pm`. On older kernels `tsc=watchdog` in the startup menu's kernel options
+  does the same.
 - **Sensors** (`sensors/`, `android.hardware.sensors-service.pc`): the kernel's IIO devices, found by their
   channels. An accelerometer (with the mount matrix) makes Auto-rotate work on tablets and convertibles (WindowManager does not fix the
   rotation of a PC that has an accelerometer; one without keeps the rotation the user chose),
