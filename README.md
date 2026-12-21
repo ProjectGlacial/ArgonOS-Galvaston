@@ -1149,6 +1149,14 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   `/sys/.../device/type` is not `SD` (an eMMC is `MMC`), when it is an `mmcblk*boot0`, `boot1` or `rpmb`, or
   when it is the disk behind `/mnt/src`, `/metadata` or `/data` (the running install, also a USB stick).
   Real SD readers keep working on every PC.
+- **Checking memory cards and USB drives** (#471): a dirty exFAT microSD ran `fsck.exfat` at every start until its
+  timeout (80 s on 256 GB) inside vold's mount, under the VolumeManager lock, so the user's start and unlock waited
+  for it and the screen stayed black on FallbackHome. The second `system/vold` patch checks a public volume
+  (vfat, exfat, ntfs, ext4, f2fs) without the lock, one check at a time; the volume shows as checking meanwhile and
+  mounts when the check ends. A check that times out is remembered by filesystem type and UUID in
+  `/data/misc/vold/public_fsck_timeouts`: the volume mounts read-only (Android shows it as read-only), and later
+  starts mount it read-only without a check until it is repaired on a computer (its dirty flag cleared) or a week
+  has passed. NTFS's check now has the same timeout as the others.
 - **Built-in keyboard**: `keyboard/Vendor_0001_Product_0001.idc` (the i8042 AT keyboard of laptops) sets
   `keyboard.orientationAware = 0`: InputReader turns the arrow keys of a built-in keyboard with the display rotation,
   which sent them the wrong way on a portrait-native panel such as the Chuwi MiniBook X (#142).
