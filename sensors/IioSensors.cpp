@@ -18,10 +18,12 @@
 
 #include "IioSensors.h"
 
+#include "IioBuffer.h"
 #include "SensorUtil.h"
 
 #include <android-base/file.h>
 #include <android-base/parsedouble.h>
+#include <android-base/parseint.h>
 #include <android-base/properties.h>
 #include <android-base/strings.h>
 #include <log/log.h>
@@ -35,8 +37,11 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace aidl::android::hardware::sensors {
 
@@ -98,9 +103,44 @@ std::optional<Channel> findChannel(const std::string& dir, const std::string& ty
     return channel;
 }
 
-/** The mount matrix the property sets, else the one the driver or ACPI gives, else identity. */
+std::string readDmi(const char* field) {
+    std::string text;
+    ::android::base::ReadFileToString(std::string("/sys/class/dmi/id/") + field, &text);
+    return ::android::base::Trim(text);
+}
+
+/** A board whose firmware gives no mount matrix, or a wrong one, and the matrix it needs. */
+struct BoardMount {
+    const char* vendor;   // /sys/class/dmi/id/sys_vendor
+    const char* product;  // /sys/class/dmi/id/product_name
+    Matrix mount;
+};
+
+// From systemd's hwdb.d/60-sensor.hwdb, which Linux desktops follow, written the same way.
+constexpr std::array<BoardMount, 1> kBoardMounts = {{
+        // Lenovo Legion Go (83E1): a portrait panel shown landscape. amd_sfh gives no mount matrix;
+        // two poses of #477 (landscape, and standing on its left side) agree with the hwdb's.
+        {"LENOVO", "83E1", {0, 1, 0, -1, 0, 0, 0, 0, 1}},
+}};
+
+std::optional<Matrix> readBoardMountMatrix(const std::string& dir) {
+    static const std::string vendor = readDmi("sys_vendor");
+    static const std::string product = readDmi("product_name");
+    for (const auto& board : kBoardMounts) {
+        if (vendor != board.vendor || product != board.product) continue;
+        ALOGI("%s: mount matrix of the %s %s", dir.c_str(), board.vendor, board.product);
+        return board.mount;
+    }
+    return std::nullopt;
+}
+
+/**
+ * The mount matrix the property sets, else the board's (kBoardMounts), else the one the driver or
+ * ACPI gives, else identity.
+ */
 Matrix readMountMatrix(const std::string& dir, const std::string& type) {
     if (auto matrix = readMountMatrixProperty(dir)) return *matrix;
+    if (auto matrix = readBoardMountMatrix(dir)) return *matrix;
     std::string text;
     for (const std::string& file : {"/in_" + type + "_mount_matrix", std::string("/mount_matrix")}) {
         if (!::android::base::ReadFileToString(dir + file, &text)) continue;
@@ -112,8 +152,13 @@ Matrix readMountMatrix(const std::string& dir, const std::string& type) {
 class IioAccelerometer : public Sensor {
   public:
     IioAccelerometer(int32_t handle, ISensorsEventCallback* callback, const std::string& iioName,
-                     std::array<Channel, 3> axes, Matrix mount, std::string dir = "")
+                     std::array<Channel, 3> axes, Matrix mount, std::string dir = "",
+                     bool buffered = false)
         : Sensor(callback), mAxes(std::move(axes)), mMount(mount), mDir(std::move(dir)) {
+        if (buffered) {
+            mBuffer = std::make_unique<IioBuffer>(
+                    mDir, std::array<std::string, 3>{"in_accel_x", "in_accel_y", "in_accel_z"});
+        }
         fillInfo(mSensorInfo, handle, SensorType::ACCELEROMETER, "Accelerometer (" + iioName + ")",
                  kVendor);
         mSensorInfo.maxRange = 4 * kStandardGravity;
@@ -124,16 +169,17 @@ class IioAccelerometer : public Sensor {
         mSensorInfo.flags = 0;
     }
 
+    // The buffer goes on before the sensor does and off after it, so its first sample finds it.
+    void activate(bool enable) override {
+        if (enable) setBufferOn(true);
+        Sensor::activate(enable);
+        if (!enable) setBufferOn(false);
+    }
+
   protected:
     void readEventPayload(EventPayload& payload) override {
         std::array<float, 3> in = mLast;
-        for (size_t i = 0; i < in.size(); i++) {
-            if (auto value = mAxes[i].read()) {
-                in[i] = static_cast<float>(*value);
-            } else if (mReadFailures++ < kLoggedSamples) {
-                ALOGW("%s: cannot read %s", mDir.c_str(), mAxes[i].path.c_str());
-            }
-        }
+        if (!readBuffer(in)) readChannels(in);
         if (mSamples++ < kLoggedSamples) {
             ALOGI("%s: accelerometer sample x=%.2f y=%.2f z=%.2f", mDir.c_str(), in[0], in[1], in[2]);
         }
@@ -169,6 +215,45 @@ class IioAccelerometer : public Sensor {
     }
 
   private:
+    void readChannels(std::array<float, 3>& in) {
+        for (size_t i = 0; i < in.size(); i++) {
+            if (auto value = mAxes[i].read()) {
+                in[i] = static_cast<float>(*value);
+            } else if (mReadFailures++ < kLoggedSamples) {
+                ALOGW("%s: cannot read %s", mDir.c_str(), mAxes[i].path.c_str());
+            }
+        }
+    }
+
+    // The newest scan of the buffer, if it is on. Until its first scan comes, the sysfs files give the
+    // values; after it, no new scan means the hub has nothing new and the last values stay.
+    bool readBuffer(std::array<float, 3>& in) {
+        std::lock_guard<std::mutex> lock(mBufferMutex);
+        if (!mBufferOn) return false;
+        auto raw = mBuffer->readNewest();
+        if (!raw) return mHaveScan;
+        for (size_t i = 0; i < in.size(); i++) {
+            in[i] = static_cast<float>((static_cast<double>((*raw)[i]) + mAxes[i].offset) *
+                                       mAxes[i].scale);
+        }
+        mHaveScan = true;
+        return true;
+    }
+
+    void setBufferOn(bool on) {
+        if (!mBuffer) return;
+        std::lock_guard<std::mutex> lock(mBufferMutex);
+        if (on == mBufferWanted) return;
+        mBufferWanted = on;
+        mHaveScan = false;
+        if (on) {
+            mBufferOn = mBuffer->start();
+        } else {
+            mBuffer->stop();
+            mBufferOn = false;
+        }
+    }
+
     std::array<Channel, 3> mAxes;
     Matrix mMount;
     std::string mDir;
@@ -177,6 +262,12 @@ class IioAccelerometer : public Sensor {
     static constexpr int kLoggedSamples = 5;
     int mSamples = 0;
     int mReadFailures = 0;
+    // Taken by the run thread (inside mRunMutex) and by activate(), which never holds mRunMutex then.
+    std::mutex mBufferMutex;
+    std::unique_ptr<IioBuffer> mBuffer;
+    bool mBufferWanted = false;
+    bool mBufferOn = false;
+    bool mHaveScan = false;
 };
 
 /**
@@ -348,6 +439,19 @@ using NextHandle = std::function<int32_t()>;
 using Factory = std::function<std::shared_ptr<Sensor>(const std::string& dir, const std::string& name,
                                                       const NextHandle&, ISensorsEventCallback*)>;
 
+/**
+ * Whether the device is a HID sensor (a sensor hub: Intel ISH, AMD SFH, a Surface's), whose sysfs
+ * reads each ask the hub for a report of their own, and whose buffer gets every report with all the
+ * axes in it. persist.vendor.pc.sensors.iio_buffer=0 goes back to the sysfs files.
+ */
+bool isBufferedHidSensor(const std::string& dir) {
+    if (!::android::base::GetBoolProperty("persist.vendor.pc.sensors.iio_buffer", true)) return false;
+    std::error_code error;
+    auto real = std::filesystem::canonical(dir, error);
+    return !error && real.string().find("/HID-SENSOR-") != std::string::npos &&
+           hasFile(dir + "/buffer/enable") && hasFile(dir + "/scan_elements");
+}
+
 // A factory takes a handle only for a sensor it makes, so handles stay 1, 2, 3...
 std::shared_ptr<Sensor> makeAccelerometer(const std::string& dir, const std::string& name,
                                           const NextHandle& nextHandle,
@@ -360,8 +464,13 @@ std::shared_ptr<Sensor> makeAccelerometer(const std::string& dir, const std::str
     ALOGI("%s (%s): accelerometer mount matrix [%g %g %g; %g %g %g; %g %g %g]", dir.c_str(),
           name.c_str(), mount[0], mount[1], mount[2], mount[3], mount[4], mount[5], mount[6],
           mount[7], mount[8]);
+    // Processed values (_input) have no raw scan to go with them.
+    const bool raw = ::android::base::EndsWith(x->path, "_raw") &&
+                     ::android::base::EndsWith(y->path, "_raw") &&
+                     ::android::base::EndsWith(z->path, "_raw");
     return std::make_shared<IioAccelerometer>(nextHandle(), callback, name,
-                                              std::array<Channel, 3>{*x, *y, *z}, mount, dir);
+                                              std::array<Channel, 3>{*x, *y, *z}, mount, dir,
+                                              raw && isBufferedHidSensor(dir));
 }
 
 std::shared_ptr<Sensor> makeLight(const std::string& dir, const std::string& name,
@@ -417,16 +526,58 @@ const std::array<std::pair<const char*, Factory>, 5> kFactories = {{
         {"light", makeLight},
 }};
 
+/** The N of iio:deviceN, so that iio:device2 comes before iio:device10. */
+int deviceNumber(const std::string& dir) {
+    int number = 0;
+    ::android::base::ParseInt(dir.substr(dir.rfind("iio:device") + 10), &number);
+    return number;
+}
+
+/**
+ * Where the sensor sits on a convertible with one in the lid and one in the base: 0 the display's
+ * (label accel-display, location lid), 2 the base's (accel-base, base), 1 not said. The first
+ * accelerometer listed is the one Android turns the screen with.
+ */
+int placeRank(const std::string& dir) {
+    std::string label, location;
+    ::android::base::ReadFileToString(dir + "/label", &label);
+    ::android::base::ReadFileToString(dir + "/location", &location);
+    label = ::android::base::Trim(label);
+    location = ::android::base::Trim(location);
+    if (label == "accel-display" || location == "lid") return 0;
+    if (label == "accel-base" || location == "base") return 2;
+    return 1;
+}
+
+/** The IIO devices, the display's sensors first, then in the kernel's order. */
+std::vector<std::string> listIioDevices() {
+    struct Device {
+        std::string dir;
+        int rank;
+        int number;
+    };
+    std::vector<Device> devices;
+    std::error_code error;
+    for (const auto& entry : std::filesystem::directory_iterator(kIioDevices, error)) {
+        if (entry.path().filename().string().rfind("iio:device", 0) != 0) continue;
+        std::string dir = entry.path().string();
+        devices.push_back({dir, placeRank(dir), deviceNumber(dir)});
+    }
+    std::sort(devices.begin(), devices.end(), [](const Device& a, const Device& b) {
+        return a.rank != b.rank ? a.rank < b.rank : a.number < b.number;
+    });
+    std::vector<std::string> dirs;
+    for (const auto& device : devices) dirs.push_back(device.dir);
+    return dirs;
+}
+
 }  // namespace
 
 std::vector<std::shared_ptr<Sensor>> makeIioSensors(const std::function<int32_t()>& nextHandle,
                                                     ISensorsEventCallback* callback) {
     std::vector<std::shared_ptr<Sensor>> sensors;
     waitForIioDevices();
-    std::error_code error;
-    for (const auto& entry : std::filesystem::directory_iterator(kIioDevices, error)) {
-        std::string dir = entry.path().string();
-        if (entry.path().filename().string().rfind("iio:device", 0) != 0) continue;
+    for (const std::string& dir : listIioDevices()) {
         std::string name = readName(dir);
         for (const auto& [kind, factory] : kFactories) {
             auto sensor = factory(dir, name, nextHandle, callback);

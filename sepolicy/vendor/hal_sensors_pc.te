@@ -10,8 +10,12 @@ init_daemon_domain(hal_sensors_pc)
 # cannot name one by one.
 r_dir_file(hal_sensors_pc, sysfs)
 
-# The accelerometer's sampling_frequency (a HID sensor hub streams at its own rate otherwise).
+# The accelerometer's sampling_frequency (a HID sensor hub streams at its own rate otherwise), and its
+# buffer's channels and switch.
 allow hal_sensors_pc sysfs:file w_file_perms;
+
+# IioBuffer.cpp: reads the scans of a HID sensor's buffer from /dev/iio:deviceN.
+allow hal_sensors_pc iio_device:chr_file r_file_perms;
 
 # EvdevSensors.cpp: opens /dev/input/event* read-only and asks for each axis (EVIOCGABS), never grabs it.
 allow hal_sensors_pc input_device:dir r_dir_perms;

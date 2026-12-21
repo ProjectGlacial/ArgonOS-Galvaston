@@ -30,3 +30,11 @@ subsystem usbmisc
 
 # Linux containers mount FUSE (AppImages, sshfs) through /dev/fuse, which they see with the host mode.
 /dev/fuse                 0666   root       root
+
+# IIO sensors: the sensors HAL (user system) reads the accelerometer of a HID sensor hub through its buffer
+# (/dev/iio:deviceN, one report with all three axes) and sets the rate the hub reports at.
+/dev/iio:device*          0660   system     system
+/sys/bus/iio/devices/iio:device*    buffer/enable                  0664   system     system
+/sys/bus/iio/devices/iio:device*    scan_elements/*_en             0664   system     system
+/sys/bus/iio/devices/iio:device*    sampling_frequency             0664   system     system
+/sys/bus/iio/devices/iio:device*    in_accel_sampling_frequency    0664   system     system
