@@ -1,0 +1,176 @@
+From: neariot <neariot@users.noreply.github.com>
+Date: Mon, 19 Oct 2026 18:08:43 +0800
+Subject: [PATCH] platform/x86: int3472: TPS68470 board data for the Huawei
+ MateBook HZ-W19 and MateBook E
+
+intel_skl_int3472_tps68470 stopped with "No board-data found for this
+model" on the Huawei MateBook HZ-W19 (#483): without the regulator and GPIO
+data the PMIC never powers or clocks the GC5024 and the sensor stays in
+reset.
+
+The data is neariot's, from huawei-matebook-e-camera, GPL-2.0, tested there
+on the MateBook E:
+  https://github.com/neariot/huawei-matebook-e-camera
+  commit a101f1c29c6d135d876c721566c91790261956c3,
+  patches/0002-platform-x86-int3472-add-Huawei-MateBook-E-board-data.patch
+dvdd 1.2 V on CORE, avdd 2.8152 V on ANA, dovdd 1.8006 V on VSIO (VIO
+always on at the same voltage), and the sensor's reset on the PMIC's
+logic output 9, active low.
+
+Changes from the source:
+- the names say huawei_matebook, as both models use them;
+- the HZ-W19 entry, matched as intel-hid's (kernel/patches/0048): sys_vendor
+  HUAWEI and board_name HZ-W19. The instance number of its INT3472 device is
+  not known (the MateBook E's is INT3472:00), so this entry has no dev_name
+  and int3472_tps68470_get_board_data() takes an entry without one for any
+  INT3472 of the machine. The HZ-W19 has a single camera and PMIC.
+
+diff --git a/drivers/platform/x86/intel/int3472/tps68470_board_data.c b/drivers/platform/x86/intel/int3472/tps68470_board_data.c
+index c53542465..d4eb875f0 100644
+--- a/drivers/platform/x86/intel/int3472/tps68470_board_data.c
++++ b/drivers/platform/x86/intel/int3472/tps68470_board_data.c
+@@ -411,6 +411,85 @@ static struct gpiod_lookup_table intel_nvl_tps68470_gpios = {
+ 	}
+ };
+ 
++/* Settings for the Huawei MateBook (HZ-W19) and MateBook E: GalaxyCore GC5024 sensor */
++
++static struct regulator_consumer_supply huawei_matebook_gcti5024_core_consumer_supplies[] = {
++	REGULATOR_SUPPLY("dvdd", "i2c-GCTI5024:00"),
++};
++
++static struct regulator_consumer_supply huawei_matebook_gcti5024_ana_consumer_supplies[] = {
++	REGULATOR_SUPPLY("avdd", "i2c-GCTI5024:00"),
++};
++
++static struct regulator_consumer_supply huawei_matebook_gcti5024_vsio_consumer_supplies[] = {
++	REGULATOR_SUPPLY("dovdd", "i2c-GCTI5024:00"),
++};
++
++static const struct regulator_init_data huawei_matebook_tps68470_core_reg_init_data = {
++	.constraints = {
++		.min_uV = 1200000,
++		.max_uV = 1200000,
++		.apply_uV = true,
++		.valid_ops_mask = REGULATOR_CHANGE_STATUS,
++	},
++	.num_consumer_supplies = ARRAY_SIZE(huawei_matebook_gcti5024_core_consumer_supplies),
++	.consumer_supplies = huawei_matebook_gcti5024_core_consumer_supplies,
++};
++
++static const struct regulator_init_data huawei_matebook_tps68470_ana_reg_init_data = {
++	.constraints = {
++		.min_uV = 2815200,
++		.max_uV = 2815200,
++		.apply_uV = true,
++		.valid_ops_mask = REGULATOR_CHANGE_STATUS,
++	},
++	.num_consumer_supplies = ARRAY_SIZE(huawei_matebook_gcti5024_ana_consumer_supplies),
++	.consumer_supplies = huawei_matebook_gcti5024_ana_consumer_supplies,
++};
++
++/* Ensure the always-on VIO regulator has the same voltage as VSIO */
++static const struct regulator_init_data huawei_matebook_tps68470_vio_reg_init_data = {
++	.constraints = {
++		.min_uV = 1800600,
++		.max_uV = 1800600,
++		.apply_uV = true,
++		.always_on = true,
++	},
++};
++
++static const struct regulator_init_data huawei_matebook_tps68470_vsio_reg_init_data = {
++	.constraints = {
++		.min_uV = 1800600,
++		.max_uV = 1800600,
++		.apply_uV = true,
++		.valid_ops_mask = REGULATOR_CHANGE_STATUS,
++	},
++	.num_consumer_supplies = ARRAY_SIZE(huawei_matebook_gcti5024_vsio_consumer_supplies),
++	.consumer_supplies = huawei_matebook_gcti5024_vsio_consumer_supplies,
++};
++
++static const struct tps68470_regulator_platform_data huawei_matebook_tps68470_pdata = {
++	.reg_init_data = {
++		[TPS68470_CORE] = &huawei_matebook_tps68470_core_reg_init_data,
++		[TPS68470_ANA]  = &huawei_matebook_tps68470_ana_reg_init_data,
++		[TPS68470_VIO]  = &huawei_matebook_tps68470_vio_reg_init_data,
++		[TPS68470_VSIO] = &huawei_matebook_tps68470_vsio_reg_init_data,
++	},
++};
++
++/*
++ * The sensor is held in reset until s_resetn, the TPS68470's logic output 9
++ * (SGPO bit 2), is driven high. It is the only control line the GC5024 needs:
++ * all regular PMIC GPIOs can stay inputs.
++ */
++static struct gpiod_lookup_table huawei_matebook_gcti5024_gpios = {
++	.dev_id = "i2c-GCTI5024:00",
++	.table = {
++		GPIO_LOOKUP("tps68470-gpio", 9, "reset", GPIO_ACTIVE_LOW),
++		{ }
++	}
++};
++
+ static const struct property_entry int3472_tps68470_daisy_chain_gpio_props[] = {
+ 	PROPERTY_ENTRY_BOOL("daisy-chain-enable"),
+ 	{ }
+@@ -469,6 +548,27 @@ static const struct int3472_tps68470_board_data intel_nvl_tps68470_board_data =
+ 	},
+ };
+ 
++static const struct int3472_tps68470_board_data huawei_matebook_e_tps68470_board_data = {
++	.dev_name = "i2c-INT3472:00",
++	.tps68470_regulator_pdata = &huawei_matebook_tps68470_pdata,
++	.n_gpiod_lookups = 1,
++	.tps68470_gpio_lookup_tables = {
++		&huawei_matebook_gcti5024_gpios,
++	},
++};
++
++/*
++ * The HZ-W19 has one camera and one TPS68470; the instance number of its
++ * INT3472 device is not known, so this entry takes any (no dev_name).
++ */
++static const struct int3472_tps68470_board_data huawei_matebook_hz_w19_tps68470_board_data = {
++	.tps68470_regulator_pdata = &huawei_matebook_tps68470_pdata,
++	.n_gpiod_lookups = 1,
++	.tps68470_gpio_lookup_tables = {
++		&huawei_matebook_gcti5024_gpios,
++	},
++};
++
+ static const struct dmi_system_id int3472_tps68470_board_data_table[] = {
+ 	{
+ 		.matches = {
+@@ -529,6 +629,21 @@ static const struct dmi_system_id int3472_tps68470_board_data_table[] = {
+ 		},
+ 		.driver_data = (void *)&intel_nvl_tps68470_board_data,
+ 	},
++	{
++		.matches = {
++			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "HUAWEI"),
++			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "HUAWEI MateBook E"),
++		},
++		.driver_data = (void *)&huawei_matebook_e_tps68470_board_data,
++	},
++	{
++		/* Huawei MateBook 2016, the same strings as intel-hid's entry */
++		.matches = {
++			DMI_MATCH(DMI_SYS_VENDOR, "HUAWEI"),
++			DMI_MATCH(DMI_BOARD_NAME, "HZ-W19"),
++		},
++		.driver_data = (void *)&huawei_matebook_hz_w19_tps68470_board_data,
++	},
+ 	{ }
+ };
+ 
+@@ -541,7 +656,7 @@ const struct int3472_tps68470_board_data *int3472_tps68470_get_board_data(const
+ 	     match;
+ 	     match = dmi_first_match(match + 1)) {
+ 		board_data = match->driver_data;
+-		if (strcmp(board_data->dev_name, dev_name) == 0)
++		if (!board_data->dev_name || strcmp(board_data->dev_name, dev_name) == 0)
+ 			return board_data;
+ 	}
+ 
