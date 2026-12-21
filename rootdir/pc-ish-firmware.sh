@@ -24,9 +24,10 @@ DRIVER=/sys/bus/pci/drivers/intel_ish_ipc
 TAG=pc-ish-firmware
 mode=${1:-apply}
 
-# file URL zip-sha256 file-sha256 (the file is the only one in the zip). The reporter's package on issue #448.
+# file URL zip-sha256 file-sha256 (the file is the only one in the zip). The reporter's package on issue #448, kept
+# on our download server.
 TABLE='
-drallion_ish.bin https://github.com/user-attachments/files/36667720/drallion_ish.zip d25046dad26e6ff37aa7614c24c7a7639740326118c75703856dfafbf9cc607b 2a70cb304fd0abe6f217675858be17edffef2ca24b8912ea299b2eab0a66b98d
+drallion_ish.bin https://download.capivapp.com.br/firmware/ish/drallion_ish.zip d25046dad26e6ff37aa7614c24c7a7639740326118c75703856dfafbf9cc607b 2a70cb304fd0abe6f217675858be17edffef2ca24b8912ea299b2eab0a66b98d
 '
 
 note() { log -t "$TAG" "$*" 2> /dev/null; echo "$TAG: $*" > /dev/kmsg 2> /dev/null; }
