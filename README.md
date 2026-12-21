@@ -1510,7 +1510,9 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   1920x1080 crop at 30 fps (`options gc5024 mode_1080p=1` in `kernel/modules.options`): the full 2592x1944 mode is
   below 30 fps, and libcamera's HAL drops such YUV streams. `camera/libcamera/patches/0009` gives libcamera its
   sensor helper and properties (the IPU3 IPA refuses a sensor without a helper) and lets a sensor without test
-  patterns turn them off. It takes `uncalibrated.yaml`.
+  patterns turn them off. It takes `uncalibrated.yaml`. The IPU3 IPA subtracted a black level of 64 on every sensor,
+  which tinted the GC5024's picture green (#483, #466): `camera/libcamera/patches/0012` makes it use the sensor
+  helper's black level (0 for the GC5024, 16 for the OV5693) and keep 64 for a sensor without one.
 - **FaceTime HD camera (MacBooks)**: the Broadcom 1570 PCIe camera (`14e4:1570`) of 2012 to 2017 MacBooks has no USB
   or UVC side, so it needs [patjak's `facetimehd`](https://github.com/patjak/facetimehd) (GPL-2.0, our fork [mateusseiboth/facetimehd](https://github.com/mateusseiboth/facetimehd)), built out of tree
   by `kernel/build_facetimehd.sh` (the commit is pinned in the script; it compiles unchanged against 7.2) and

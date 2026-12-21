@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Mon, 21 Dec 2026 15:32:05 -0400
+Subject: [PATCH] ipa: ipu3: blc: use the sensor helper's black level
+
+The IPU3 black level correction subtracted 64 from every channel of every
+sensor and never read the sensor helper. A sensor that removes its own black
+level (the GalaxyCore GC5024, helper black level 0) lost 64 more off its
+signal, and the red and blue channels, which carry less signal than green,
+lost proportionally more: shadows and the white balance statistics turned
+green (#483, #466). The correction is now the helper's black level (16 bits)
+taken down to the 10 bits of the ImgU input when the helper has one, and 64
+when it has none, as before.
+
+Issue #483 of android_device_pc_x86_64.
+---
+ src/ipa/ipu3/algorithms/blc.cpp | 34 ++++++++++++++++++++++++++-------
+ 1 file changed, 27 insertions(+), 7 deletions(-)
+
+diff --git a/src/ipa/ipu3/algorithms/blc.cpp b/src/ipa/ipu3/algorithms/blc.cpp
+index 35748fb..bea9ccc 100644
+--- a/src/ipa/ipu3/algorithms/blc.cpp
++++ b/src/ipa/ipu3/algorithms/blc.cpp
+@@ -34,6 +34,22 @@ BlackLevelCorrection::BlackLevelCorrection()
+ {
+ }
+ 
++/*
++ * The ImgU subtracts the same value from every colour channel. A sensor that
++ * removes its own black level (the GC5024) must not lose another 64 off the
++ * red and blue channels, which tints shadows and AWB green.
++ */
++static uint16_t readBlackLevel(const IPAContext &context)
++{
++	static constexpr uint16_t kDefaultBlackLevel = 64;
++	static constexpr unsigned int kHelperToImgUShift = 6;
++
++	if (!context.camHelper || !context.camHelper->blackLevel())
++		return kDefaultBlackLevel;
++
++	return *context.camHelper->blackLevel() >> kHelperToImgUShift;
++}
++
+ /**
+  * \brief Fill in the parameter structure, and enable black level correction
+  * \param[in] context The shared IPA context
+@@ -44,20 +60,24 @@ BlackLevelCorrection::BlackLevelCorrection()
+  * Populate the IPU3 parameter structure with the correction values for each
+  * channel and enable the corresponding ImgU block processing.
+  */
+-void BlackLevelCorrection::prepare([[maybe_unused]] IPAContext &context,
++void BlackLevelCorrection::prepare(IPAContext &context,
+ 				   [[maybe_unused]] const uint32_t frame,
+ 				   [[maybe_unused]] IPAFrameContext &frameContext,
+ 				   ipu3_uapi_params *params)
+ {
+ 	/*
+-	 * The Optical Black Level correction values
++	 * The Optical Black Level correction values: the sensor helper's black
++	 * level when it has one (the sensor's own, 16 bits, taken down to the
++	 * 10 bits of the ImgU input), else the first rough approximation.
+ 	 * \todo The correction values should come from sensor specific
+-	 * tuning processes. This is a first rough approximation.
++	 * tuning processes.
+ 	 */
+-	params->obgrid_param.gr = 64;
+-	params->obgrid_param.r = 64;
+-	params->obgrid_param.b = 64;
+-	params->obgrid_param.gb = 64;
++	const uint16_t level = readBlackLevel(context);
++
++	params->obgrid_param.gr = level;
++	params->obgrid_param.r = level;
++	params->obgrid_param.b = level;
++	params->obgrid_param.gb = level;
+ 
+ 	/* Enable the custom black level correction processing */
+ 	params->use.obgrid = 1;
+-- 
+2.56.1
+
