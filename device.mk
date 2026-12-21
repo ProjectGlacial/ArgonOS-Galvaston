@@ -173,6 +173,12 @@ PRODUCT_COPY_FILES += \
     device/pc/pc_x86_64/rootdir/pc-touch-firmware.sh:$(TARGET_COPY_OUT_VENDOR)/bin/pc-touch-firmware.sh \
     device/pc/pc_x86_64/touch/firmware/placeholder/gsl3680-mobiledemand-flex10a.fw:$(TARGET_COPY_OUT_VENDOR)/firmware/silead/gsl3680-mobiledemand-flex10a.fw
 
+# The firmware of a ChromeOS laptop's Integrated Sensor Hub (#448) comes with ChromeOS: pc-ish-firmware.sh downloads the file
+# the ISH asks for (intel/<board>_ish.bin) and binds it over an empty placeholder here, one per line of the script's table.
+PRODUCT_COPY_FILES += \
+    device/pc/pc_x86_64/rootdir/pc-ish-firmware.sh:$(TARGET_COPY_OUT_VENDOR)/bin/pc-ish-firmware.sh \
+    device/pc/pc_x86_64/ish/firmware/placeholder/drallion_ish.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/intel/drallion_ish.bin
+
 # Firmware for Broadcom Wi-Fi cards b43 drives (#367) is not ours to ship either: pc-b43-firmware.sh downloads Broadcom's
 # driver on a PC with such a card, cuts the firmware out of it as b43-fwcutter does and binds it over
 # /vendor/firmware/b43 (the folder kernel/stage_firmware.sh fills with the open OpenFWWF files).
@@ -391,7 +397,8 @@ PRODUCT_COPY_FILES += \
 
 # Built-in laptop keyboard (i8042): arrow keys do not turn with the display (keyboard/).
 PRODUCT_COPY_FILES += \
-    device/pc/pc_x86_64/keyboard/Vendor_0001_Product_0001.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_0001_Product_0001.idc
+    device/pc/pc_x86_64/keyboard/Vendor_0001_Product_0001.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_0001_Product_0001.idc \
+    device/pc/pc_x86_64/keyboard/Vendor_0001_Product_0001_Version_ab83.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vendor_0001_Product_0001_Version_ab83.idc
 # Its laptop keys (brightness, microphone mute) named from systemd's keyboard hwdb at boot (keyboard/pc-keymap.c).
 PRODUCT_PACKAGES += pc-keymap
 # Built-in controller of the Lenovo Legion Go 2 (xpad, 17ef:61eb): triggers and right stick on the axes

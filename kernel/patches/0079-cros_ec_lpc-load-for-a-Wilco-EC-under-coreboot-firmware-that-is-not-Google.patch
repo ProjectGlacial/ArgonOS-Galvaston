@@ -1,0 +1,77 @@
+From: LineageOS for PCs (issue #448)
+Subject: [PATCH] platform/chrome: cros_ec_lpc: load for a Wilco EC under custom coreboot firmware
+
+The Dell Latitude 7410 Chromebook Enterprise (drallion) has a Wilco EC,
+not an LPC EC: its keyboard backlight (LED platform::kbd_backlight)
+comes from wilco_ec. wilco_ec calls the MEC helpers (cros_ec_lpc_mec_*)
+that are built into cros_ec_lpcs.ko, so the module has to load first.
+
+cros_ec_lpcs refuses to load unless an ACPI GOOG0004 device is there or
+the DMI table matches: coreboot as BIOS vendor and "Google_" in the
+version, or "GOOGLE" as system vendor. Under MrChromebox's UEFI firmware
+the version is "MrChromebox-2609.3" and the vendor "Google" (not in
+capitals), and the DSDT has GOOG000C (Wilco EC) but no GOOG0004:
+
+    cros_ec_lpcs: unsupported system.
+    ueventd: Failed to insmod cros_ec_lpcs.ko: No such device
+
+so wilco_ec, which depends on it, never loads and the keyboard backlight
+has no LED.
+
+When the Wilco ACPI device is present and nothing else matched, let the
+module load and register nothing: it only provides the helpers.
+
+---
+ drivers/platform/chrome/cros_ec_lpc.c | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/drivers/platform/chrome/cros_ec_lpc.c b/drivers/platform/chrome/cros_ec_lpc.c
+index 78cfff8..db605c9 100644
+--- a/drivers/platform/chrome/cros_ec_lpc.c
++++ b/drivers/platform/chrome/cros_ec_lpc.c
+@@ -31,10 +31,17 @@
+ #define DRV_NAME "cros_ec_lpcs"
+ #define ACPI_DRV_NAME "GOOG0004"
+ #define FRMW_ACPI_DRV_NAME "FRMWC004"
++#define WILCO_ACPI_DRV_NAME "GOOG000C"
+ 
+ /* True if ACPI device is present */
+ static bool cros_ec_lpc_acpi_device_found;
+ 
++/*
++ * True on a Wilco EC machine that has no LPC EC of this driver's kind: only the
++ * MEC helpers that wilco_ec links against are wanted, so nothing is registered.
++ */
++static bool cros_ec_lpc_helpers_only;
++
+ /*
+  * Indicates that lpc_driver_data.quirk_mmio_memory_base should
+  * be used as the base port for EC mapped memory.
+@@ -872,6 +879,18 @@ static int __init cros_ec_lpc_init(void)
+ 
+ 	dmi_match = dmi_first_match(cros_ec_lpc_dmi_table);
+ 
++	if (!cros_ec_lpc_acpi_device_found && !dmi_match &&
++	    cros_ec_lpc_get_device(WILCO_ACPI_DRV_NAME)) {
++		/*
++		 * A Wilco EC (Dell Latitude 7410 Chromebook Enterprise) under
++		 * firmware that neither says "Google_" in the BIOS version nor
++		 * "GOOGLE" as vendor, such as MrChromebox's. wilco_ec needs the
++		 * MEC helpers of this module, so it has to load.
++		 */
++		cros_ec_lpc_helpers_only = true;
++		return 0;
++	}
++
+ 	if (!cros_ec_lpc_acpi_device_found && !dmi_match) {
+ 		pr_err(DRV_NAME ": unsupported system.\n");
+ 		return -ENODEV;
+@@ -901,6 +920,8 @@ static int __init cros_ec_lpc_init(void)
+ 
+ static void __exit cros_ec_lpc_exit(void)
+ {
++	if (cros_ec_lpc_helpers_only)
++		return;
+ 	if (!cros_ec_lpc_acpi_device_found)
+ 		platform_device_unregister(&cros_ec_lpc_device);
+ 	platform_driver_unregister(&cros_ec_lpc_driver);
