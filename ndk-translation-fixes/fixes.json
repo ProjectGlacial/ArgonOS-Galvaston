@@ -1,0 +1,1864 @@
+{
+ "libndk_translation.so": {
+  "sha256_in": "0bc127323f8b3937deb03b9208c9d0c6434aa934e2fa4f6325b61256a8d8bc24",
+  "sha256_out": "2e5dfe7f2fe59a48523a92cfbb66c7ca17ed00e95d6cc5fcd090e45e2f7dbe90",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 3881873,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb6c0488903488b75c8e940090000",
+    "what": "cave for CallBooleanMethodA (z8) store at 0x3b44da"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3882204,
+    "old": "8803",
+    "new": "eb54",
+    "what": "IsAssignableFrom (z8) store at 0x3b3cdc"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3882290,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eba4",
+    "what": "cave for IsAssignableFrom (z8) store at 0x3b3cdc"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3882762,
+    "old": "cccccccccc",
+    "new": "488903eb62",
+    "what": "cave for IsSameObject (z8) store at 0x3b3f6f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3882810,
+    "old": "cccccccccc",
+    "new": "0fb6c0ebcb",
+    "what": "cave for IsSameObject (z8) store at 0x3b3f6f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3882863,
+    "old": "8803",
+    "new": "ebc9",
+    "what": "IsSameObject (z8) store at 0x3b3f6f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3883460,
+    "old": "cccccccccccccccc",
+    "new": "488903e9370b0000",
+    "what": "cave for CallByteMethodA (s8) store at 0x3b4748"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3883567,
+    "old": "8803",
+    "new": "eb53",
+    "what": "IsInstanceOf (z8) store at 0x3b422f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3883652,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eba5",
+    "what": "cave for IsInstanceOf (z8) store at 0x3b422f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3884100,
+    "old": "cccccccccccccccc",
+    "new": "488903e938050000",
+    "what": "cave for CallByteMethodA (s8) store at 0x3b469a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3884250,
+    "old": "8803488b75c8",
+    "new": "e9b2f6ffff90",
+    "what": "CallBooleanMethodA (z8) store at 0x3b44da"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3884424,
+    "old": "8803488b75c8",
+    "new": "e9b40e000090",
+    "what": "CallBooleanMethodA (z8) store at 0x3b4588"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3884536,
+    "old": "8803",
+    "new": "eb09",
+    "what": "CallBooleanMethodA (z8) store at 0x3b45f8"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3884547,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebef",
+    "what": "cave for CallBooleanMethodA (z8) store at 0x3b45f8"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3884698,
+    "old": "8803488b75c8",
+    "new": "e92401000090",
+    "what": "CallByteMethodA (s8) store at 0x3b469a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3884872,
+    "old": "8803488b75c8",
+    "new": "e9f703000090",
+    "what": "CallByteMethodA (s8) store at 0x3b4748"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3884984,
+    "old": "88035b415c",
+    "new": "e9c4220000",
+    "what": "CallByteMethodA (s8) store at 0x3b47b8"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3884995,
+    "old": "cccccccccccccccccc",
+    "new": "480fbec0e978fcffff",
+    "what": "cave for CallByteMethodA (s8) store at 0x3b469a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3885146,
+    "old": "668903488b75c8",
+    "new": "e9b22300009090",
+    "what": "CallCharMethodA (z16) store at 0x3b485a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3885320,
+    "old": "668903488b75c8",
+    "new": "e9542300009090",
+    "what": "CallCharMethodA (z16) store at 0x3b4908"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3885432,
+    "old": "6689035b415c",
+    "new": "e9d506000090",
+    "what": "CallCharMethodA (z16) store at 0x3b4978"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3885444,
+    "old": "cccccccccccccccccc",
+    "new": "488b75c8e913fdffff",
+    "what": "cave for CallByteMethodA (s8) store at 0x3b469a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3885594,
+    "old": "668903488b75c8",
+    "new": "e9a50400009090",
+    "what": "CallShortMethodA (s16) store at 0x3b4a1a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3885768,
+    "old": "668903488b75c8",
+    "new": "e9650700009090",
+    "what": "CallShortMethodA (s16) store at 0x3b4ac8"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3885880,
+    "old": "6689035b415c",
+    "new": "e9e433000090",
+    "what": "CallShortMethodA (s16) store at 0x3b4b38"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3885892,
+    "old": "cccccccccccccccccc",
+    "new": "480fbec0e977f6ffff",
+    "what": "cave for CallByteMethodA (s8) store at 0x3b4748"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3886339,
+    "old": "cccccccccccccccccc",
+    "new": "488b75c8e942faffff",
+    "what": "cave for CallByteMethodA (s8) store at 0x3b4748"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3886788,
+    "old": "cccccccccccccccccc",
+    "new": "480fbfc0e9c7000000",
+    "what": "cave for CallShortMethodA (s16) store at 0x3b4a1a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3886996,
+    "old": "cccccccccccccccc",
+    "new": "488903e9d8010000",
+    "what": "cave for CallShortMethodA (s16) store at 0x3b4a1a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3887186,
+    "old": "cccccccccccccccccccccccccccc",
+    "new": "0fb7c04889035b415ce91ef9ffff",
+    "what": "cave for CallCharMethodA (z16) store at 0x3b4978"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3887476,
+    "old": "cccccccccccccccccc",
+    "new": "488b75c8e9a4f8ffff",
+    "what": "cave for CallShortMethodA (s16) store at 0x3b4a1a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3887666,
+    "old": "cccccccccccccccccc",
+    "new": "480fbfc0e90d010000",
+    "what": "cave for CallShortMethodA (s16) store at 0x3b4ac8"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3887944,
+    "old": "cccccccccccccccc",
+    "new": "488903e9a2000000",
+    "what": "cave for CallShortMethodA (s16) store at 0x3b4ac8"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3888114,
+    "old": "cccccccccccccccccc",
+    "new": "488b75c8e9d4f6ffff",
+    "what": "cave for CallShortMethodA (s16) store at 0x3b4ac8"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3888193,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb6c0488903488b75c8e93ef1ffff",
+    "what": "cave for CallBooleanMethodA (z8) store at 0x3b4588"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3888600,
+    "old": "cccccccccccccccc",
+    "new": "488903e9f4110000",
+    "what": "cave for CallNonvirtualShortMethodA (s16) store at 0x3b5d63"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3888692,
+    "old": "cccccccccccccccccc",
+    "new": "488b75c8e98f020000",
+    "what": "cave for CallNonvirtualByteMethodA (s8) store at 0x3b58c6"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3888854,
+    "old": "8803488b75c8",
+    "new": "e9462b000090",
+    "what": "CallNonvirtualBooleanMethodA (z8) store at 0x3b56d6"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3889043,
+    "old": "8803",
+    "new": "eb32",
+    "what": "CallNonvirtualBooleanMethodA (z8) store at 0x3b5793"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3889095,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebc6",
+    "what": "cave for CallNonvirtualBooleanMethodA (z8) store at 0x3b5793"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3889170,
+    "old": "8803",
+    "new": "eb0f",
+    "what": "CallNonvirtualBooleanMethodA (z8) store at 0x3b5812"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3889187,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebe9",
+    "what": "cave for CallNonvirtualBooleanMethodA (z8) store at 0x3b5812"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3889350,
+    "old": "8803488b75c8",
+    "new": "e9ec00000090",
+    "what": "CallNonvirtualByteMethodA (s8) store at 0x3b58c6"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3889539,
+    "old": "8803488b75c8",
+    "new": "e97c02000090",
+    "what": "CallNonvirtualByteMethodA (s8) store at 0x3b5983"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3889591,
+    "old": "cccccccccccccccccc",
+    "new": "480fbec0e953000000",
+    "what": "cave for CallNonvirtualByteMethodA (s8) store at 0x3b58c6"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3889666,
+    "old": "88034883c408",
+    "new": "e98005000090",
+    "what": "CallNonvirtualByteMethodA (s8) store at 0x3b5a02"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3889683,
+    "old": "cccccccccccccccc",
+    "new": "488903e919fcffff",
+    "what": "cave for CallNonvirtualByteMethodA (s8) store at 0x3b58c6"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3889846,
+    "old": "668903488b75c8",
+    "new": "e9f62800009090",
+    "what": "CallNonvirtualCharMethodA (z16) store at 0x3b5ab6"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3890035,
+    "old": "668903488b75c8",
+    "new": "e9892800009090",
+    "what": "CallNonvirtualCharMethodA (z16) store at 0x3b5b73"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3890088,
+    "old": "cccccccccccccccc",
+    "new": "488903e944020000",
+    "what": "cave for CallNonvirtualByteMethodA (s8) store at 0x3b5983"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3890162,
+    "old": "6689034883c408",
+    "new": "e96a2b00009090",
+    "what": "CallNonvirtualCharMethodA (z16) store at 0x3b5bf2"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3890180,
+    "old": "cccccccccccccccccc",
+    "new": "480fbec0e99bffffff",
+    "what": "cave for CallNonvirtualByteMethodA (s8) store at 0x3b5983"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3890342,
+    "old": "668903488b75c8",
+    "new": "e9290500009090",
+    "what": "CallNonvirtualShortMethodA (s16) store at 0x3b5ca6"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3890531,
+    "old": "668903488b75c8",
+    "new": "e91f0a00009090",
+    "what": "CallNonvirtualShortMethodA (s16) store at 0x3b5d63"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3890584,
+    "old": "cccccccccccccccc",
+    "new": "488903e943020000",
+    "what": "cave for CallNonvirtualByteMethodA (s8) store at 0x3b5a02"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3890658,
+    "old": "6689034883c408",
+    "new": "e9fb0b00009090",
+    "what": "CallNonvirtualShortMethodA (s16) store at 0x3b5de2"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3890676,
+    "old": "cccccccccccccccccc",
+    "new": "488b75c8e98cfbffff",
+    "what": "cave for CallNonvirtualByteMethodA (s8) store at 0x3b5983"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3891079,
+    "old": "cccccccccccccccccc",
+    "new": "480fbec0e908feffff",
+    "what": "cave for CallNonvirtualByteMethodA (s8) store at 0x3b5a02"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3891171,
+    "old": "cccccccccccccccccc",
+    "new": "4883c408e91cfaffff",
+    "what": "cave for CallNonvirtualByteMethodA (s8) store at 0x3b5a02"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3891576,
+    "old": "cccccccccccccccc",
+    "new": "488903e903050000",
+    "what": "cave for CallNonvirtualShortMethodA (s16) store at 0x3b5ca6"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3891668,
+    "old": "cccccccccccccccccc",
+    "new": "480fbfc0e99bffffff",
+    "what": "cave for CallNonvirtualShortMethodA (s16) store at 0x3b5ca6"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3892867,
+    "old": "cccccccccccccccccc",
+    "new": "488b75c8e921f6ffff",
+    "what": "cave for CallNonvirtualShortMethodA (s16) store at 0x3b5ca6"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3893127,
+    "old": "cccccccccccccccccc",
+    "new": "480fbfc0e948eeffff",
+    "what": "cave for CallNonvirtualShortMethodA (s16) store at 0x3b5d63"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3893204,
+    "old": "cccccccccccccccccc",
+    "new": "488b75c8e98df5ffff",
+    "what": "cave for CallNonvirtualShortMethodA (s16) store at 0x3b5d63"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3893327,
+    "old": "88034883c408",
+    "new": "e9dd22000090",
+    "what": "GetBooleanField (z8) store at 0x3b684f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3893391,
+    "old": "88034883c408",
+    "new": "e98e02000090",
+    "what": "GetByteField (s8) store at 0x3b688f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3893455,
+    "old": "6689034883c408",
+    "new": "e9ad2200009090",
+    "what": "GetCharField (z16) store at 0x3b68cf"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3893519,
+    "old": "6689034883c408",
+    "new": "e9400400009090",
+    "what": "GetShortField (s16) store at 0x3b690f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3893730,
+    "old": "cccccccccccccccccc",
+    "new": "480fbfc0e947000000",
+    "what": "cave for CallNonvirtualShortMethodA (s16) store at 0x3b5de2"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3893810,
+    "old": "cccccccccccccccc",
+    "new": "488903e998000000",
+    "what": "cave for CallNonvirtualShortMethodA (s16) store at 0x3b5de2"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3893889,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "480fbec04889035b415ce92dddffff",
+    "what": "cave for CallByteMethodA (s8) store at 0x3b47b8"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3893970,
+    "old": "cccccccccccccccccc",
+    "new": "4883c408e90ef3ffff",
+    "what": "cave for CallNonvirtualShortMethodA (s16) store at 0x3b5de2"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3894050,
+    "old": "cccccccccccccccccc",
+    "new": "480fbec0e947000000",
+    "what": "cave for GetByteField (s8) store at 0x3b688f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3894130,
+    "old": "cccccccccccccccc",
+    "new": "488903e948000000",
+    "what": "cave for GetByteField (s8) store at 0x3b688f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3894210,
+    "old": "cccccccccccccccccc",
+    "new": "4883c408e9cafcffff",
+    "what": "cave for GetByteField (s8) store at 0x3b688f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3894289,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb7c0488903488b75c8e941dcffff",
+    "what": "cave for CallCharMethodA (z16) store at 0x3b485a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3894369,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb7c0488903488b75c8e99fdcffff",
+    "what": "cave for CallCharMethodA (z16) store at 0x3b4908"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3894612,
+    "old": "cccccccccccccccccc",
+    "new": "480fbfc0e9b7010000",
+    "what": "cave for GetShortField (s16) store at 0x3b690f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3895060,
+    "old": "cccccccccccccccc",
+    "new": "488903e9b7010000",
+    "what": "cave for GetShortField (s16) store at 0x3b690f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3895210,
+    "old": "8803488b75c8",
+    "new": "e9221c000090",
+    "what": "CallStaticBooleanMethodA (z8) store at 0x3b6faa"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3895384,
+    "old": "8803488b75c8",
+    "new": "e9c41b000090",
+    "what": "CallStaticBooleanMethodA (z8) store at 0x3b7058"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3895496,
+    "old": "88035b415c",
+    "new": "e9550a0000",
+    "what": "CallStaticBooleanMethodA (z8) store at 0x3b70c8"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3895507,
+    "old": "cccccccccccccccccc",
+    "new": "4883c408e93af8ffff",
+    "what": "cave for GetShortField (s16) store at 0x3b690f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3895658,
+    "old": "8803488b75c8",
+    "new": "e92401000090",
+    "what": "CallStaticByteMethodA (s8) store at 0x3b716a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3895832,
+    "old": "8803488b75c8",
+    "new": "e9b605000090",
+    "what": "CallStaticByteMethodA (s8) store at 0x3b7218"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3895944,
+    "old": "88035b415c",
+    "new": "e9e4190000",
+    "what": "CallStaticByteMethodA (s8) store at 0x3b7288"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3895955,
+    "old": "cccccccccccccccccc",
+    "new": "480fbec0e9b8010000",
+    "what": "cave for CallStaticByteMethodA (s8) store at 0x3b716a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3896106,
+    "old": "668903488b75c8",
+    "new": "e9921900009090",
+    "what": "CallStaticCharMethodA (z16) store at 0x3b732a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3896280,
+    "old": "668903488b75c8",
+    "new": "e9341900009090",
+    "what": "CallStaticCharMethodA (z16) store at 0x3b73d8"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3896392,
+    "old": "6689035b415c",
+    "new": "e9b508000090",
+    "what": "CallStaticCharMethodA (z16) store at 0x3b7448"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3896404,
+    "old": "cccccccccccccccc",
+    "new": "488903e9b8010000",
+    "what": "cave for CallStaticByteMethodA (s8) store at 0x3b716a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3896554,
+    "old": "668903488b75c8",
+    "new": "e9550700009090",
+    "what": "CallStaticShortMethodA (s16) store at 0x3b74ea"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3896728,
+    "old": "668903488b75c8",
+    "new": "e9d70900009090",
+    "what": "CallStaticShortMethodA (s16) store at 0x3b7598"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3896840,
+    "old": "6689035b415c",
+    "new": "e95417000090",
+    "what": "CallStaticShortMethodA (s16) store at 0x3b7608"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3896852,
+    "old": "cccccccccccccccccc",
+    "new": "488b75c8e953fbffff",
+    "what": "cave for CallStaticByteMethodA (s8) store at 0x3b716a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3897299,
+    "old": "cccccccccccccccccc",
+    "new": "480fbec0e9b8010000",
+    "what": "cave for CallStaticByteMethodA (s8) store at 0x3b7218"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3897748,
+    "old": "cccccccccccccccc",
+    "new": "488903e9c8000000",
+    "what": "cave for CallStaticByteMethodA (s8) store at 0x3b7218"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3897956,
+    "old": "cccccccccccccccccc",
+    "new": "488b75c8e9b1f7ffff",
+    "what": "cave for CallStaticByteMethodA (s8) store at 0x3b7218"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3898146,
+    "old": "cccccccccccccccccccccccccccc",
+    "new": "0fb6c04889035b415ce99df5ffff",
+    "what": "cave for CallStaticBooleanMethodA (z8) store at 0x3b70c8"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3898436,
+    "old": "cccccccccccccccccc",
+    "new": "480fbfc0e9cb010000",
+    "what": "cave for CallStaticShortMethodA (s16) store at 0x3b74ea"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3898626,
+    "old": "cccccccccccccccccccccccccccc",
+    "new": "0fb7c04889035b415ce93ef7ffff",
+    "what": "cave for CallStaticCharMethodA (z16) store at 0x3b7448"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3898904,
+    "old": "cccccccccccccccc",
+    "new": "488903e9b3000000",
+    "what": "cave for CallStaticShortMethodA (s16) store at 0x3b74ea"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3899091,
+    "old": "cccccccccccccccccc",
+    "new": "488b75c8e915f6ffff",
+    "what": "cave for CallStaticShortMethodA (s16) store at 0x3b74ea"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3899169,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "480fbfc04889035b415ce90eccffff",
+    "what": "cave for CallShortMethodA (s16) store at 0x3b4b38"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3899252,
+    "old": "cccccccccccccccccc",
+    "new": "480fbfc0e905020000",
+    "what": "cave for CallStaticShortMethodA (s16) store at 0x3b7598"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3899375,
+    "old": "88034883c408",
+    "new": "e9ed14000090",
+    "what": "GetStaticBooleanField (z8) store at 0x3b7fef"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3899439,
+    "old": "88034883c408",
+    "new": "e93e02000090",
+    "what": "GetStaticByteField (s8) store at 0x3b802f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3899503,
+    "old": "6689034883c408",
+    "new": "e9dd5700009090",
+    "what": "GetStaticCharField (z16) store at 0x3b806f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3899567,
+    "old": "6689034883c408",
+    "new": "e9ae0200009090",
+    "what": "GetStaticShortField (s16) store at 0x3b80af"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3899778,
+    "old": "cccccccccccccccc",
+    "new": "488903e948000000",
+    "what": "cave for CallStaticShortMethodA (s16) store at 0x3b7598"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3899858,
+    "old": "cccccccccccccccccc",
+    "new": "488b75c8e9c4f3ffff",
+    "what": "cave for CallStaticShortMethodA (s16) store at 0x3b7598"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3899937,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb6c0488903488b75c8e9acd4ffff",
+    "what": "cave for CallNonvirtualBooleanMethodA (z8) store at 0x3b56d6"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3900018,
+    "old": "cccccccccccccccccc",
+    "new": "480fbec0e947000000",
+    "what": "cave for GetStaticByteField (s8) store at 0x3b802f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3900098,
+    "old": "cccccccccccccccc",
+    "new": "488903e948000000",
+    "what": "cave for GetStaticByteField (s8) store at 0x3b802f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3900178,
+    "old": "cccccccccccccccccc",
+    "new": "4883c408e91afdffff",
+    "what": "cave for GetStaticByteField (s8) store at 0x3b802f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3900258,
+    "old": "cccccccccccccccccc",
+    "new": "480fbfc0e969030000",
+    "what": "cave for GetStaticShortField (s16) store at 0x3b80af"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3900337,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb7c0488903488b75c8e9fdd6ffff",
+    "what": "cave for CallNonvirtualCharMethodA (z16) store at 0x3b5ab6"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3900417,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb7c0488903488b75c8e96ad7ffff",
+    "what": "cave for CallNonvirtualCharMethodA (z16) store at 0x3b5b73"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3901140,
+    "old": "cccccccccccccccc",
+    "new": "488903e9db060000",
+    "what": "cave for GetStaticShortField (s16) store at 0x3b80af"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3901281,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb7c04889034883c408e989d4ffff",
+    "what": "cave for CallNonvirtualCharMethodA (z16) store at 0x3b5bf2"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3902257,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb6c04889034883c408e915ddffff",
+    "what": "cave for GetBooleanField (z8) store at 0x3b684f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3902337,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb7c04889034883c408e946ddffff",
+    "what": "cave for GetCharField (z16) store at 0x3b68cf"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3902417,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb6c0488903488b75c8e9d0e3ffff",
+    "what": "cave for CallStaticBooleanMethodA (z8) store at 0x3b6faa"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3902497,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb6c0488903488b75c8e92ee4ffff",
+    "what": "cave for CallStaticBooleanMethodA (z8) store at 0x3b7058"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3902577,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "480fbec04889035b415ce90de6ffff",
+    "what": "cave for CallStaticByteMethodA (s8) store at 0x3b7288"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3902657,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb7c0488903488b75c8e961e6ffff",
+    "what": "cave for CallStaticCharMethodA (z16) store at 0x3b732a"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3902737,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb7c0488903488b75c8e9bfe6ffff",
+    "what": "cave for CallStaticCharMethodA (z16) store at 0x3b73d8"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3902817,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "480fbfc04889035b415ce99ee8ffff",
+    "what": "cave for CallStaticShortMethodA (s16) store at 0x3b7608"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3902903,
+    "old": "cccccccccccccccccc",
+    "new": "4883c408e9f6f2ffff",
+    "what": "cave for GetStaticShortField (s16) store at 0x3b80af"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3904737,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb6c04889034883c408e905ebffff",
+    "what": "cave for GetStaticBooleanField (z8) store at 0x3b7fef"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3904989,
+    "old": "8803",
+    "new": "eb07",
+    "what": "ExceptionCheck (z8) store at 0x3b95dd"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3904998,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebf1",
+    "what": "cave for ExceptionCheck (z8) store at 0x3b95dd"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 3922001,
+    "old": "cccccccccccccccccccccccccccccc",
+    "new": "0fb7c04889034883c408e916a8ffff",
+    "what": "cave for GetStaticCharField (z16) store at 0x3b806f"
+   },
+   {
+    "fix": "shrl-fold",
+    "offset": 4559967,
+    "old": "48d3ea",
+    "new": "d3ea90",
+    "what": "InsnFolding::NewInsnFromTwoImmediatesOperation, case Shrl: shr %cl,%rdx -> shr %cl,%edx"
+   }
+  ]
+ },
+ "libproxy_arm64_to_x86_64_libEGL.so": {
+  "sha256_in": "744b5749004f4725fa50e1332ab971d6965d4ec682f79c811251cb83006754bd",
+  "sha256_out": "500c70fdc64ba6936ea975b7fd0182a20558ba4f0ee526171f96da04fcba76b6",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 246697,
+    "old": "8803",
+    "new": "eb07",
+    "what": "_ZNK7android13egl_display_t13haveExtensionEPKcm (z8) store at 0x3c3a9"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 246706,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebf1",
+    "what": "cave for _ZNK7android13egl_display_t13haveExtensionEPKcm (z8) store at 0x3c3a9"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 254855,
+    "old": "8803",
+    "new": "eb39",
+    "what": "glAcquireKeyedMutexWin32EXT (z8) store at 0x3e387"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 254914,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebbf",
+    "what": "cave for glAcquireKeyedMutexWin32EXT (z8) store at 0x3e387"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 255800,
+    "old": "8803",
+    "new": "eb07",
+    "what": "glAreProgramsResidentNV (z8) store at 0x3e738"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 255809,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebf1",
+    "what": "cave for glAreProgramsResidentNV (z8) store at 0x3e738"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 281562,
+    "old": "cccccccccc",
+    "new": "488903eb13",
+    "what": "cave for glExtIsProgramBinaryQCOM (z8) store at 0x44bf0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 281584,
+    "old": "8803",
+    "new": "eb07",
+    "what": "glExtIsProgramBinaryQCOM (z8) store at 0x44bf0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 281593,
+    "old": "cccccccccc",
+    "new": "0fb6c0ebdc",
+    "what": "cave for glExtIsProgramBinaryQCOM (z8) store at 0x44bf0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 299482,
+    "old": "cccccccccc",
+    "new": "488903eb14",
+    "what": "cave for glGetStageIndexNV (s16) store at 0x491f0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 299504,
+    "old": "668903",
+    "new": "eb0890",
+    "what": "glGetStageIndexNV (s16) store at 0x491f0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 299514,
+    "old": "cccccccccccc",
+    "new": "480fbfc0ebda",
+    "what": "cave for glGetStageIndexNV (s16) store at 0x491f0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308042,
+    "old": "cccccccccc",
+    "new": "0fb6c0eb3b",
+    "what": "cave for glIsEnabledIndexedEXT (z8) store at 0x4b363"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308067,
+    "old": "8803",
+    "new": "ebe5",
+    "what": "glIsEnabledIndexedEXT (z8) store at 0x4b363"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308106,
+    "old": "cccccccccc",
+    "new": "488903ebd6",
+    "what": "cave for glIsEnabledIndexedEXT (z8) store at 0x4b363"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308394,
+    "old": "cccccccccc",
+    "new": "488903eb14",
+    "what": "cave for glIsImageHandleResidentARB (z8) store at 0x4b4c1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308417,
+    "old": "8803",
+    "new": "eb07",
+    "what": "glIsImageHandleResidentARB (z8) store at 0x4b4c1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308426,
+    "old": "cccccccccc",
+    "new": "0fb6c0ebdb",
+    "what": "cave for glIsImageHandleResidentARB (z8) store at 0x4b4c1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308618,
+    "old": "cccccccccc",
+    "new": "0fb6c0eb3b",
+    "what": "cave for glIsNamedStringARB (z8) store at 0x4b5a4"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308644,
+    "old": "8803",
+    "new": "ebe4",
+    "what": "glIsNamedStringARB (z8) store at 0x4b5a4"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308682,
+    "old": "cccccccccc",
+    "new": "488903ebd7",
+    "what": "cave for glIsNamedStringARB (z8) store at 0x4b5a4"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308778,
+    "old": "cccccccccc",
+    "new": "488903eb26",
+    "what": "cave for glIsPointInFillPathNV (z8) store at 0x4b653"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308819,
+    "old": "8803",
+    "new": "eb25",
+    "what": "glIsPointInFillPathNV (z8) store at 0x4b653"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308858,
+    "old": "cccccccccc",
+    "new": "0fb6c0ebab",
+    "what": "cave for glIsPointInFillPathNV (z8) store at 0x4b653"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308896,
+    "old": "8803",
+    "new": "eb07",
+    "what": "glIsPointInStrokePathNV (z8) store at 0x4b6a0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308905,
+    "old": "cccccccccc",
+    "new": "0fb6c0eb1c",
+    "what": "cave for glIsPointInStrokePathNV (z8) store at 0x4b6a0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 308938,
+    "old": "cccccccccc",
+    "new": "488903ebd3",
+    "what": "cave for glIsPointInStrokePathNV (z8) store at 0x4b6a0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 309418,
+    "old": "cccccccccc",
+    "new": "488903eb14",
+    "what": "cave for glIsSync (z8) store at 0x4b8c1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 309441,
+    "old": "8803",
+    "new": "eb07",
+    "what": "glIsSync (z8) store at 0x4b8c1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 309450,
+    "old": "cccccccccc",
+    "new": "0fb6c0ebdb",
+    "what": "cave for glIsSync (z8) store at 0x4b8c1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 327634,
+    "old": "8803",
+    "new": "eb07",
+    "what": "glPointAlongPathNV (z8) store at 0x4ffd2"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 327643,
+    "old": "cccccccccc",
+    "new": "0fb6c0eb1a",
+    "what": "cave for glPointAlongPathNV (z8) store at 0x4ffd2"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 327674,
+    "old": "cccccccccc",
+    "new": "488903ebd5",
+    "what": "cave for glPointAlongPathNV (z8) store at 0x4ffd2"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 338394,
+    "old": "cccccccccc",
+    "new": "0fb6c0eb3b",
+    "what": "cave for glReleaseKeyedMutexWin32EXT (z8) store at 0x529f4"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 338420,
+    "old": "8803",
+    "new": "ebe4",
+    "what": "glReleaseKeyedMutexWin32EXT (z8) store at 0x529f4"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 338458,
+    "old": "cccccccccc",
+    "new": "488903ebd7",
+    "what": "cave for glReleaseKeyedMutexWin32EXT (z8) store at 0x529f4"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 359873,
+    "old": "8803",
+    "new": "eb72",
+    "what": "glVDPAUIsSurfaceNV (z8) store at 0x57dc1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 359989,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb86",
+    "what": "cave for glVDPAUIsSurfaceNV (z8) store at 0x57dc1"
+   }
+  ]
+ },
+ "libproxy_arm64_to_x86_64_libGLESv1_CM.so": {
+  "sha256_in": "a28997a4083e1b2536b3f0abc2bd4c271b46cbcb996cf2e5abe300e458cd128f",
+  "sha256_out": "9f459ba480b8717d170696b9b0ea77eea67f6f199e937130bbab1cd38e87f72d",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 17688,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb12",
+    "what": "cave for glExtIsProgramBinaryQCOM (z8) store at 0x4530"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 17712,
+    "old": "8803",
+    "new": "ebe6",
+    "what": "glExtIsProgramBinaryQCOM (z8) store at 0x4530"
+   }
+  ]
+ },
+ "libproxy_arm64_to_x86_64_libGLESv2.so": {
+  "sha256_in": "031f69d94916e37e8d1cd8a8e31f20ed09c5687eed019bc6c372e0a8e145ed2b",
+  "sha256_out": "ecd58efb0d07d65f2217c4e196bd86d641468072fe4cc13b741364714eb0b282",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 35720,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb12",
+    "what": "cave for glExtIsProgramBinaryQCOM (z8) store at 0x8ba0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 35744,
+    "old": "8803",
+    "new": "ebe6",
+    "what": "glExtIsProgramBinaryQCOM (z8) store at 0x8ba0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37591,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb74",
+    "what": "cave for glIsImageHandleResidentNV (z8) store at 0x9351"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37649,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb1c",
+    "what": "cave for glIsEnabledi (z8) store at 0x9333"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37683,
+    "old": "8803",
+    "new": "ebdc",
+    "what": "glIsEnabledi (z8) store at 0x9333"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37713,
+    "old": "8803",
+    "new": "eb84",
+    "what": "glIsImageHandleResidentNV (z8) store at 0x9351"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37763,
+    "old": "8803",
+    "new": "eb63",
+    "what": "glIsPointInFillPathNV (z8) store at 0x9383"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37808,
+    "old": "8803",
+    "new": "eb73",
+    "what": "glIsPointInStrokePathNV (z8) store at 0x93b0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37817,
+    "old": "cccccccccc",
+    "new": "488903eb15",
+    "what": "cave for glIsSync (z8) store at 0x93d1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37841,
+    "old": "8803",
+    "new": "eb07",
+    "what": "glIsSync (z8) store at 0x93d1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37850,
+    "old": "cccccccccc",
+    "new": "0fb6c0ebda",
+    "what": "cave for glIsSync (z8) store at 0x93d1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37864,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb95",
+    "what": "cave for glIsPointInFillPathNV (z8) store at 0x9383"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37925,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb85",
+    "what": "cave for glIsPointInStrokePathNV (z8) store at 0x93b0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 38808,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb34",
+    "what": "cave for glPointAlongPathNV (z8) store at 0x97d2"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 38866,
+    "old": "8803",
+    "new": "ebc4",
+    "what": "glPointAlongPathNV (z8) store at 0x97d2"
+   }
+  ]
+ },
+ "libproxy_arm64_to_x86_64_libGLESv3.so": {
+  "sha256_in": "bb0c3ac00f634cc09a769d0e5cb04d9cec7e70e1de3f001ff638f9b3e3627621",
+  "sha256_out": "d171c37b7575436e50f4ccda070d1dc65a410687c3f17b3c07b5bae7a02425e1",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 35720,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb12",
+    "what": "cave for glExtIsProgramBinaryQCOM (z8) store at 0x8ba0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 35744,
+    "old": "8803",
+    "new": "ebe6",
+    "what": "glExtIsProgramBinaryQCOM (z8) store at 0x8ba0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37591,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb74",
+    "what": "cave for glIsImageHandleResidentNV (z8) store at 0x9351"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37649,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb1c",
+    "what": "cave for glIsEnabledi (z8) store at 0x9333"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37683,
+    "old": "8803",
+    "new": "ebdc",
+    "what": "glIsEnabledi (z8) store at 0x9333"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37713,
+    "old": "8803",
+    "new": "eb84",
+    "what": "glIsImageHandleResidentNV (z8) store at 0x9351"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37763,
+    "old": "8803",
+    "new": "eb63",
+    "what": "glIsPointInFillPathNV (z8) store at 0x9383"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37808,
+    "old": "8803",
+    "new": "eb73",
+    "what": "glIsPointInStrokePathNV (z8) store at 0x93b0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37817,
+    "old": "cccccccccc",
+    "new": "488903eb15",
+    "what": "cave for glIsSync (z8) store at 0x93d1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37841,
+    "old": "8803",
+    "new": "eb07",
+    "what": "glIsSync (z8) store at 0x93d1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37850,
+    "old": "cccccccccc",
+    "new": "0fb6c0ebda",
+    "what": "cave for glIsSync (z8) store at 0x93d1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37864,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb95",
+    "what": "cave for glIsPointInFillPathNV (z8) store at 0x9383"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37925,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb85",
+    "what": "cave for glIsPointInStrokePathNV (z8) store at 0x93b0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 38808,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb34",
+    "what": "cave for glPointAlongPathNV (z8) store at 0x97d2"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 38866,
+    "old": "8803",
+    "new": "ebc4",
+    "what": "glPointAlongPathNV (z8) store at 0x97d2"
+   }
+  ]
+ },
+ "libproxy_arm64_to_x86_64_libaaudio.so": {
+  "sha256_in": "98fd0f40cdd0439de60e4d122c1d0d2427a9d935a9991568b8bcf7f7d41ad927",
+  "sha256_out": "4a2d4840aefdd12e2cdf21ca826127754a6433a278c7da1dd7016a392f17d62b",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 17301,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb16",
+    "what": "cave for AAudioStream_isContentSpatialized (z8) store at 0x43b1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 17329,
+    "old": "8803",
+    "new": "ebe2",
+    "what": "AAudioStream_isContentSpatialized (z8) store at 0x43b1"
+   }
+  ]
+ },
+ "libproxy_arm64_to_x86_64_libandroid.so": {
+  "sha256_in": "d9451d690dab0ca06a44ca8bfd30e57ce4f914d929494672c49b70e5fbc3e1c6",
+  "sha256_out": "615a4ab361c179b5b141b3606e1b9a92f742d77a3c3a77f5e041d74176a5e3b7",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 33456,
+    "old": "8803",
+    "new": "eb35",
+    "what": "AActivityManager_isUidActive (z8) store at 0x82b0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 33511,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebc3",
+    "what": "cave for AActivityManager_isUidActive (z8) store at 0x82b0"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 34691,
+    "old": "cccccccccccccccc",
+    "new": "0fb7c0488903eb19",
+    "what": "cave for AFont_getWeight (z16) store at 0x87a1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 34721,
+    "old": "668903",
+    "new": "ebe090",
+    "what": "AFont_getWeight (z16) store at 0x87a1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 34753,
+    "old": "8803",
+    "new": "eb72",
+    "what": "AFont_isItalic (z8) store at 0x87c1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 34869,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb86",
+    "what": "cave for AFont_isItalic (z8) store at 0x87c1"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37684,
+    "old": "8803",
+    "new": "eb3c",
+    "what": "ASensor_isDirectChannelTypeSupported (z8) store at 0x9334"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 37746,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebbc",
+    "what": "cave for ASensor_isDirectChannelTypeSupported (z8) store at 0x9334"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 38987,
+    "old": "8803",
+    "new": "eb07",
+    "what": "ATrace_isEnabled (z8) store at 0x984b"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 38996,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebf1",
+    "what": "cave for ATrace_isEnabled (z8) store at 0x984b"
+   }
+  ]
+ },
+ "libproxy_arm64_to_x86_64_libbinder_ndk.so": {
+  "sha256_in": "88a825f7e224ed0eaf01263656f5bb0d6552814dac14a33c6ef3537560b48e33",
+  "sha256_out": "5147ea5065be86c10b475490e833267fd157279d1d6b92251bfa2934ef70096d",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 16619,
+    "old": "8803",
+    "new": "eb07",
+    "what": "ABinderProcess_isThreadPoolStarted (z8) store at 0x40eb"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 16628,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebf1",
+    "what": "cave for ABinderProcess_isThreadPoolStarted (z8) store at 0x40eb"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 16642,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb18",
+    "what": "cave for ABinderProcess_setThreadPoolMaxThreadCount (z8) store at 0x4120"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 16672,
+    "old": "8803",
+    "new": "ebe0",
+    "what": "ABinderProcess_setThreadPoolMaxThreadCount (z8) store at 0x4120"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 17733,
+    "old": "8803",
+    "new": "eb2d",
+    "what": "AIBinder_Weak_lt (z8) store at 0x4545"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 17780,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebcb",
+    "what": "cave for AIBinder_Weak_lt (z8) store at 0x4545"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 17892,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb37",
+    "what": "cave for AIBinder_isAlive (z8) store at 0x4621"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 17953,
+    "old": "8803",
+    "new": "ebc1",
+    "what": "AIBinder_isAlive (z8) store at 0x4621"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 19369,
+    "old": "8803",
+    "new": "eb07",
+    "what": "APersistableBundle_getBoolean (z8) store at 0x4ba9"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 19378,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebf1",
+    "what": "cave for APersistableBundle_getBoolean (z8) store at 0x4ba9"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 20047,
+    "old": "8803",
+    "new": "eb07",
+    "what": "AServiceManager_checkServiceAccess (z8) store at 0x4e4f"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 20056,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebf1",
+    "what": "cave for AServiceManager_checkServiceAccess (z8) store at 0x4e4f"
+   }
+  ]
+ },
+ "libproxy_arm64_to_x86_64_libc.so": {
+  "sha256_in": "58cf215c6b8b71575a5bafd26d2a2657d7c385a3be40c30e3606bcd6db53a65a",
+  "sha256_out": "0c1af30bebb75d21fd99ca396f767b8dd3cad8cb7a1528c23f7471ac894e968c",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 33468,
+    "old": "8803",
+    "new": "eb07",
+    "what": "__system_property_wait (z8) store at 0x82bc"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 33477,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebf1",
+    "what": "cave for __system_property_wait (z8) store at 0x82bc"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 33736,
+    "old": "8803",
+    "new": "eb07",
+    "what": "android_mallopt (z8) store at 0x83c8"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 33745,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebf1",
+    "what": "cave for android_mallopt (z8) store at 0x83c8"
+   }
+  ]
+ },
+ "libproxy_arm64_to_x86_64_libcamera2ndk.so": {
+  "sha256_in": "d9cd3676f50ab11bb8f4aeea22ad5c87d5c0587a8a6fb8fa1f54de07a7faa880",
+  "sha256_out": "17d101880c8b89854ade6495bcb3024afebc2d000f7e1c5db08b47f3b606258d",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 20057,
+    "old": "8803",
+    "new": "eb07",
+    "what": "ACameraMetadata_isLogicalMultiCamera (z8) store at 0x4e59"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 20066,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebf1",
+    "what": "cave for ACameraMetadata_isLogicalMultiCamera (z8) store at 0x4e59"
+   }
+  ]
+ },
+ "libproxy_arm64_to_x86_64_libjnigraphics.so": {
+  "sha256_in": "026bd1b0225ecd7fff65d1fdb45e2ccfe692c7eb7fd6e6240f978cb659accf0d",
+  "sha256_out": "610d2a52f172b69b574233aed6797a850761c42edfa2f9b42f2529d27a5c8249",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 16721,
+    "old": "8803",
+    "new": "eb52",
+    "what": "AImageDecoderFrameInfo_hasAlphaWithinBounds (z8) store at 0x4151"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 16805,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eba6",
+    "what": "cave for AImageDecoderFrameInfo_hasAlphaWithinBounds (z8) store at 0x4151"
+   }
+  ]
+ },
+ "libproxy_arm64_to_x86_64_libmediandk.so": {
+  "sha256_in": "9a5560285216014d9cdf71ace55f7c12d30c6ea70e63dc366cf4d646f630b008",
+  "sha256_out": "07dca7853fbdaf945c7e4e5b065de4632f25ba734673c69f743e42b5b8d60f96",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 33909,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb15",
+    "what": "cave for AMediaCodecActionCode_isRecoverable (z8) store at 0x8490"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 33936,
+    "old": "8803",
+    "new": "ebe3",
+    "what": "AMediaCodecActionCode_isRecoverable (z8) store at 0x8490"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 34929,
+    "old": "8803",
+    "new": "eb30",
+    "what": "AMediaCrypto_isCryptoSchemeSupported (z8) store at 0x8871"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 34979,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebc8",
+    "what": "cave for AMediaCrypto_isCryptoSchemeSupported (z8) store at 0x8871"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 35606,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903eb19",
+    "what": "cave for AMediaDrm_isCryptoSchemeSupported (z8) store at 0x8b35"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 35637,
+    "old": "8803",
+    "new": "ebdf",
+    "what": "AMediaDrm_isCryptoSchemeSupported (z8) store at 0x8b35"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 36365,
+    "old": "8803",
+    "new": "eb07",
+    "what": "AMediaFormat_getBuffer (z8) store at 0x8e0d"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 36374,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebf1",
+    "what": "cave for AMediaFormat_getBuffer (z8) store at 0x8e0d"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 36409,
+    "old": "8803",
+    "new": "eb07",
+    "what": "AMediaFormat_getDouble (z8) store at 0x8e39"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 36418,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebf1",
+    "what": "cave for AMediaFormat_getDouble (z8) store at 0x8e39"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 36469,
+    "old": "8803",
+    "new": "eb20",
+    "what": "AMediaFormat_getRect (z8) store at 0x8e75"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 36503,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebd8",
+    "what": "cave for AMediaFormat_getRect (z8) store at 0x8e75"
+   }
+  ]
+ },
+ "libproxy_arm64_to_x86_64_libnativehelper.so": {
+  "sha256_in": "e3b2e44c4b351a43ad6ba081901312476797176c2555a62cb1c993aa97ca8229",
+  "sha256_out": "a6dd06d499ab2e4499832f7d5b9f337926281ba36e535ec8e32ee3c9af528325",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 16721,
+    "old": "8803",
+    "new": "eb22",
+    "what": "DlCloseLibrary (z8) store at 0x4151"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 16757,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebd6",
+    "what": "cave for DlCloseLibrary (z8) store at 0x4151"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 16853,
+    "old": "8803",
+    "new": "eb11",
+    "what": "ExpandableStringAppend (z8) store at 0x41d5"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 16872,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebe7",
+    "what": "cave for ExpandableStringAppend (z8) store at 0x41d5"
+   }
+  ]
+ },
+ "libproxy_arm64_to_x86_64_libvulkan.so": {
+  "sha256_in": "c50c40ac700c7dbb93b6d41c1c1ae6047c8e263d103fbb0fc0bb656337b823d4",
+  "sha256_out": "b7131bde485724632961ebca4ff4b76b398e96f30509103e159b25b13f0bb473",
+  "patches": [
+   {
+    "fix": "narrow-return",
+    "offset": 194043,
+    "old": "8803",
+    "new": "eb07",
+    "what": "com_android_graphics_libvulkan_flags_ext_private_data_swapchain (z8) store at 0x2f5fb"
+   },
+   {
+    "fix": "narrow-return",
+    "offset": 194052,
+    "old": "cccccccccccccccc",
+    "new": "0fb6c0488903ebf1",
+    "what": "cave for com_android_graphics_libvulkan_flags_ext_private_data_swapchain (z8) store at 0x2f5fb"
+   }
+  ]
+ }
+}
