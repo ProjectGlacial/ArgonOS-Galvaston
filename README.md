@@ -1109,6 +1109,24 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   sets it in the sysfs file's format (`x1, y1, z1; x2, y2, z2; x3, y3, z3`, finite numbers), e.g.
   `setprop persist.vendor.pc.sensors.accel_mount_matrix "0, 1, 0; 1, 0, 0; 0, 0, 1"` swaps x and y; the HAL
   reads it when it starts. An invalid value is logged and ignored.
+  Boards whose firmware gives none have one in the HAL (`kBoardMounts` in `IioSensors.cpp`, by DMI vendor and
+  product, from systemd's `60-sensor.hwdb`): the Lenovo Legion Go (`83E1`, portrait panel shown landscape) gets
+  `0, 1, 0; -1, 0, 0; 0, 0, 1` (#477). The property still wins over it, and it wins over the driver's.
+  The IIO devices are taken in number order (`iio:device2` before `iio:device10`), and on a convertible with an
+  accelerometer in the lid and one in the base, the display's (`label` `accel-display`, or `location` `lid`)
+  comes first, so it is the one that turns the screen; the base's (`accel-base`, `base`) comes last.
+  The accelerometer of a HID sensor hub (Intel ISH, AMD SFH, a Surface's hub) is read through its IIO buffer
+  (`/dev/iio:deviceN`, `IioBuffer.cpp`): every sysfs read asks the hub for a report of its own, so x, y and z
+  read one after the other came from three reports and moved unevenly (#479); a buffer scan holds all three
+  from one report. Until the first scan arrives the sysfs files give the values; after it, no new scan
+  means the hub has nothing new. `ueventd.rc` gives the HAL (user `system`) the node, `buffer/enable`,
+  `scan_elements/*_en` and `sampling_frequency`. `setprop persist.vendor.pc.sensors.iio_buffer 0` goes back
+  to the sysfs reads. AMD SFH 1.1 (PCI `1022:164a`, the Legion Go) gave the accelerometer ten times too
+  small (0.93 m/s² at rest), so Android dropped every sample as free fall; kernel patch `0077` divides the
+  firmware value by 10 instead of 100, the 0.01 g its report descriptor declares.
+  A sample whose magnitude is outside 9.81 ± 4 m/s² (WindowOrientationListener takes it as accelerating and
+  proposes no rotation) is logged with its raw values, scale, offset and whether it came from the buffer or
+  sysfs, at most once every 10 s per sensor (`logcat -s sensors-pc`).
 - **Memory cards and internal eMMC**: `rootdir/fstab.pc` lists `/devices/*/mmc_host/*` for card readers, and an
   internal eMMC sits under the same path, so a sysfs pattern cannot tell them apart (#85: vold partitioned the
   disk the PC runs from). Our `system/vold` patch (`patches/system/vold`) ignores a disk when its

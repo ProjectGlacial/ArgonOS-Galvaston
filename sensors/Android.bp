@@ -9,6 +9,7 @@ cc_binary {
     vendor: true,
     srcs: [
         "EvdevSensors.cpp",
+        "IioBuffer.cpp",
         "IioSensors.cpp",
         "Sensor.cpp",
         "SensorUtil.cpp",
