@@ -42,3 +42,9 @@ on boot
 # cgroups (top-app, foreground, background), and a second grouping on top only gets in the way.
 on boot
     write /proc/sys/kernel/sched_autogroup_enabled 0
+
+# Memory maps per process: the kernel's default of 65530 is too few for games that map memory in many small
+# pieces. Where Winds Meet (Mesa, Scudo) aborted with "internal map failure" at 65530 maps (#465, #479).
+# 1048576 as Fedora (SteamOS sets even more); it is only a limit and costs nothing until a process uses it.
+on boot
+    write /proc/sys/vm/max_map_count 1048576

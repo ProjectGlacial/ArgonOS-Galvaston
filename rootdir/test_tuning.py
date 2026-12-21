@@ -68,6 +68,10 @@ class SysctlTest(unittest.TestCase):
         for knob in ("nmi_watchdog", "sched_schedstats", "sched_autogroup_enabled"):
             self.assertIn("on boot\n    write /proc/sys/kernel/%s 0\n" % knob, RC)
 
+    def test_games_get_a_million_memory_maps(self):
+        # Where Winds Meet ran out of the default 65530 maps (#465).
+        self.assertIn("on boot\n    write /proc/sys/vm/max_map_count 1048576\n", RC)
+
 
 class InstallTest(unittest.TestCase):
     def test_init_reads_it_beside_init_pc_rc(self):

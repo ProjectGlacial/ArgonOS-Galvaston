@@ -2214,6 +2214,10 @@ executable pages are now promoted after their first use. No option: it changes h
 `kernel.sched_autogroup_enabled` 0. On the Ryzen 5 5600G they saved about 0.05 W at idle (inside the noise); they
 cost nothing and nothing on the device reads what they turned off.
 
+**Memory maps per process** (`vm.max_map_count` 1048576, at `boot`, as Fedora): the kernel's default of 65530
+was too few for Where Winds Meet, which aborted in Scudo with "internal map failure" at 65530 maps (#465,
+#479). It is only a limit.
+
 **TCP BBR**, opt-in (`kernel/config.d/bbr.config`): built in, cubic stays the default.
 `setprop persist.vendor.pc.tcp_bbr 1` switches to BBR, `0` back to cubic, and the choice is kept across
 reboots. It only paces what this PC sends.
