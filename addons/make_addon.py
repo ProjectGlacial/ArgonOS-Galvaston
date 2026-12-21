@@ -80,7 +80,8 @@ def _same_path(*paths):
 # replaces, so there is one of each. The microG edition keeps the open ones. Every APK is one file (no splits),
 # with x86_64 code where it has native code, no static library to match, and Google's signature (the Play
 # Store updates them). Their runtime permissions are in default-permissions-google.xml and the Clock's
-# privileged ones in privapp-permissions-google-p.xml, both below.
+# privileged ones in privapp-permissions-google-p.xml, both below; Gboard's privileged ones are in
+# privapp-permissions-pc-gboard.xml (EDITION_FILES).
 GOOGLEBOOK_APPS = {
     "camera": {
         "files": _same_path("product/app/AL_Camera/AL_Camera.apk",
@@ -119,6 +120,15 @@ GOOGLEBOOK_APPS = {
         "files": _same_path("product/app/Backpack/Backpack.apk"),
         "hidden": ["system/product/app/PcViewer", "system/product/app/Camelot"],
     },
+    # Gboard (com.google.android.inputmethod.latin), privileged as on a Googlebook, for the AOSP keyboard (#468). With
+    # LatinIME gone the input method service picks Gboard, the system keyboard marked default. On a system that ran
+    # with LatinIME, Gboard keeps LatinIME's name and input method id (original-package): see
+    # editions/privapp-permissions-pc-gboard.xml.
+    "keyboard": {
+        "files": _same_path(
+            "product/priv-app/LatinIMEGoogleDesktopPrebuilt/LatinIMEGoogleDesktopPrebuilt.apk"),
+        "hidden": ["system/product/app/LatinIME"],
+    },
 }
 
 # The Googlebook's default handlers: Viewer for images, video, audio and PDF, Text for text files. Android
@@ -132,6 +142,8 @@ EDITION_FILES = [
     ("editions/overlay-config-google.xml", "system/system_ext/overlay/config/config.xml"),
     ("editions/privapp-permissions-pc-deskclock.xml",
      "system/product/etc/permissions/privapp-permissions-pc-deskclock.xml"),
+    ("editions/privapp-permissions-pc-gboard.xml",
+     "system/product/etc/permissions/privapp-permissions-pc-gboard.xml"),
 ]
 
 GOOGLE_FILES = [
@@ -179,7 +191,7 @@ GOOGLE_FILES = [
 ]
 
 # What the Google apps edition hides from the system: microG, our Chromium, BackTalk and eSpeak NG, and the open
-# apps the Googlebook's replace.
+# apps the Googlebook's replace (the AOSP keyboard among them).
 GAPPS_HIDDEN = MICROG_PATHS + CHROMIUM_PATHS + A11Y_PATHS + [path for app in GOOGLEBOOK_APPS.values() for path in app["hidden"]]
 
 TITLES = {"google": "Google apps", "none": "No Google services", "google-apps": "Google apps"}
@@ -187,9 +199,9 @@ TITLES = {"google": "Google apps", "none": "No Google services", "google-apps": 
 # The add-on "google-apps": everything the Google apps edition has beyond the microG edition, so the microG ISO plus
 # this add-on is the Google apps edition (owner, 2026-12-16): Google Play services, the Play Store and the Services
 # Framework with their permission files, the Googlebook's own apps (Camera, Photos, Clock, Calendar, Calculator,
-# Text, Viewer, TalkBack, Google's voice) with their default permissions, preferred apps, the edition overlay config
-# and the Clock's privileged allowlist, and Chrome with its library, which hides our Chromium. Chrome also has its own
-# add-on ("chrome", for microG users who only want the browser): pc-installd never keeps both, installing google-apps
+# Text, Viewer, Gboard, TalkBack, Google's voice) with their default permissions, preferred apps, the edition overlay
+# config and the Clock's and Gboard's privileged allowlists, and Chrome with its library, which hides our Chromium.
+# Chrome also has its own add-on ("chrome", for microG users who only want the browser): pc-installd never keeps both, installing google-apps
 # removes the chrome add-on and the chrome add-on is refused while google-apps is in. Destinations (the second column
 # of GOOGLE_FILES and EDITION_FILES) so the source paths stay in one list.
 GOOGLE_APPS_DESTS = {dest for _, dest in GOOGLE_FILES + EDITION_FILES}
