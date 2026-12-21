@@ -2,10 +2,10 @@
 <!-- The Googlebook's Gboard (LatinIMEGoogleDesktopPrebuilt, com.google.android.inputmethod.latin) is a priv-app: its
      privileged permissions, as the Googlebook's privapp-permissions-android-desktop-common.xml lists them. Without them
      ro.control_privapp_permissions=enforce stops system_server at boot.
-     Gboard declares original-package com.android.inputmethod.latin, the AOSP keyboard it replaces. On a system that
-     already ran with that keyboard, PackageManager keeps the old package's name for Gboard on the first start with the
-     add-on (InstallPackageHelper.getOriginalPackageLocked), and the allowlist is then looked up under that name: the
-     same permissions for it, or that first start loops. -->
+     Gboard declares original-package com.android.inputmethod.latin, the AOSP keyboard it replaces. Our PackageManager
+     takes an original package only from the same signer (InstallPackageHelper.getOriginalPackageLocked, #468), so
+     Gboard keeps its own name. The entry under the old name stays for a system that renamed Gboard before that change,
+     or a build without it: without the same permissions there, its start loops. -->
 <permissions>
     <privapp-permissions package="com.google.android.inputmethod.latin">
         <permission name="android.permission.QUERY_USERS"/>
