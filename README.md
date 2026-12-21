@@ -2770,12 +2770,12 @@ has Google Play services, the Play Store, Chrome and the Google apps, with the s
 from the same reference folder as the Google apps edition (`GOOGLE_REF`, `~/android/gbos-ref`). It holds everything the
 Google apps edition has beyond microG, so the microG ISO plus the add-on is the Google apps edition: Chrome and its
 library, the Google Play services APEX, the Services Framework, the Play Store, ConfigUpdater, the Googlebook's apps
-(Camera, Photos, Clock, Calendar, Calculator, Text, Viewer, TalkBack, Google's voice), the edition overlay config, and
-their permission files: the privileged allowlists (`privapp-permissions-google-p.xml`, `-se.xml`, the Clock's, without
-which a priv-app stops system_server at boot, the 20261209-1019 boot loop), split permissions, sysconfig, default
-permissions and preferred apps (`GOOGLE_APPS_DESTS`). It hides `GOOGLE_APPS_HIDDEN` with whiteouts: microG (same
+(Camera, Photos, Clock, Calendar, Calculator, Text, Viewer, Gboard, TalkBack, Google's voice), the edition overlay
+config, and their permission files: the privileged allowlists (`privapp-permissions-google-p.xml`, `-se.xml`, the
+Clock's and Gboard's, without which a priv-app stops system_server at boot, the 20261209-1019 boot loop), split
+permissions, sysconfig, default permissions and preferred apps (`GOOGLE_APPS_DESTS`). It hides `GOOGLE_APPS_HIDDEN` with whiteouts: microG (same
 package names, so signature spoofing has nothing to spoof), our Chromium, and the open apps the Googlebook's replace
-(Aperture, Text, Calculator, Clock, Etar, Glimpse, PcViewer, BackTalk, eSpeak). Chrome also has its own add-on `chrome`,
+(Aperture, Text, Calculator, Clock, Etar, Glimpse, PcViewer, LatinIME, BackTalk, eSpeak). Chrome also has its own add-on `chrome`,
 for microG users who want only the browser; the two never stack: pc-installd removes the `chrome` add-on in the same
 apply that installs `google-apps`, refuses `chrome` (`addon_included`) while `google-apps` is in, and the System updates
 list does not offer `chrome` then. Removing `google-apps` later takes Chrome with it and does not bring the `chrome`
@@ -2850,6 +2850,18 @@ The Googlebook's other own apps replace ours there too (#204, `GOOGLEBOOK_APPS` 
 for PcTextEditor, Calculator for ExactCalculator, Clock for DeskClock, Calendar for Etar, Photos for Glimpse, and
 Viewer (`com.google.android.desktop.backpack.client`) for PcViewer and Camelot; the framework overlays of Glimpse
 and Aperture go with their apps. The microG edition keeps the open apps.
+The keyboard is the Googlebook's Gboard (`com.google.android.inputmethod.latin`, `LatinIMEGoogleDesktopPrebuilt.apk`
+in `/product/priv-app`, x86_64 libraries stored in the APK, #468) instead of the AOSP keyboard (LatinIME). Its
+privileged permissions (the Googlebook's `privapp-permissions-android-desktop-common.xml` entry) are in
+`editions/privapp-permissions-pc-gboard.xml`. No default needs setting. On a new install (the add-on in before the
+first start) the input method service enables and selects the system keyboard marked default, Gboard, for every
+person. Gboard declares `original-package com.android.inputmethod.latin` and its keyboard service is
+`com.android.inputmethod.latin.LatinIME`: on a system that already ran with LatinIME, PackageManager keeps the old
+name for Gboard on the first start with the add-on (`InstallPackageHelper.getOriginalPackageLocked`: the old package
+was a system app and is gone), so there Gboard runs as `com.android.inputmethod.latin` with LatinIME's input method id
+and stays the selected keyboard. That is why the allowlist names both packages: under the old name without it, that
+first start would loop. The physical keyboard layout keeps following the keyboard's language either way (Gboard's subtypes
+carry a locale, as LatinIME's did).
 The Google apps edition also takes the Googlebook's Digital Wellbeing (`com.google.android.apps.wellbeing`,
 `WellbeingPrebuilt.apk` in `/product/priv-app`, with `sysconfig/wellbeing.xml`, #357). Its privileged permissions are
 in Google's `privapp-permissions-google-p.xml`, and `PcGoogleViewerFrameworkOverlay` sets `config_systemWellbeing`, so

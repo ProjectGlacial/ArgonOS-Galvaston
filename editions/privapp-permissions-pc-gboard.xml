@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Googlebook's Gboard (LatinIMEGoogleDesktopPrebuilt, com.google.android.inputmethod.latin) is a priv-app: its
+     privileged permissions, as the Googlebook's privapp-permissions-android-desktop-common.xml lists them. Without them
+     ro.control_privapp_permissions=enforce stops system_server at boot.
+     Gboard declares original-package com.android.inputmethod.latin, the AOSP keyboard it replaces. On a system that
+     already ran with that keyboard, PackageManager keeps the old package's name for Gboard on the first start with the
+     add-on (InstallPackageHelper.getOriginalPackageLocked), and the allowlist is then looked up under that name: the
+     same permissions for it, or that first start loops. -->
+<permissions>
+    <privapp-permissions package="com.google.android.inputmethod.latin">
+        <permission name="android.permission.QUERY_USERS"/>
+        <permission name="android.permission.INJECT_KEY_EVENTS"/>
+        <permission name="android.permission.PERSONAL_CONTEXT_PUBLISH_HINTS"/>
+        <permission name="android.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS"/>
+        <permission name="android.permission.PERSONAL_CONTEXT_HOST_INSIGHT_SURFACE"/>
+    </privapp-permissions>
+    <privapp-permissions package="com.android.inputmethod.latin">
+        <permission name="android.permission.QUERY_USERS"/>
+        <permission name="android.permission.INJECT_KEY_EVENTS"/>
+        <permission name="android.permission.PERSONAL_CONTEXT_PUBLISH_HINTS"/>
+        <permission name="android.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS"/>
+        <permission name="android.permission.PERSONAL_CONTEXT_HOST_INSIGHT_SURFACE"/>
+    </privapp-permissions>
+</permissions>
