@@ -1,0 +1,131 @@
+From: LineageOS for PCs (issue #425)
+Subject: [PATCH] x86/tsc_msr: keep the clocksource watchdog on the Samsung Chromebook 3
+
+cpu_khz_from_msr() forces X86_FEATURE_TSC_RELIABLE on every Atom SoC in
+tsc_msr_cpu_ids. That turns off the clocksource watchdog and the TSC
+warp test at CPU bringup, so nothing in the kernel compares the TSCs of
+the cores with each other or with another clock.
+
+On the Samsung Chromebook 3 (DMI "GOOGLE Celes/Celes", Braswell Celeron
+N3060, MrChromebox firmware 2609.3) CLOCK_MONOTONIC read by userspace
+goes back by a few milliseconds again and again:
+
+  libbinder.Binder: Binder transaction to android.gui.IWindowInfosPublisher,
+  function: ackWindowInfosReceived, code: 1, took 18446744073709551615ms.
+
+16 to 848 of these per boot in nine boots, from the first minutes after
+boot, also in boots that never suspend. Once a negative interval reached
+AppOpsManager.NoteOpEvent and system_server died with
+"IllegalStateException: Invalid @IntRange(from = -1): -2". The kernel
+log has no "TSC ADJUST differs" warning, no "Marking TSC unstable" and
+no clocksource message after "Switched to clocksource tsc". Other boards
+with the same N3060 and the same kernel (a Dell Chromebook 11 3189
+among them) have none of these lines.
+
+The x86 vDSO clamps a TSC read below the last timekeeping update to that
+update, so a core whose TSC runs behind the other one makes a task that
+migrates see time step back by up to the time since the last
+timekeeping update: a few milliseconds, as seen here.
+TSC_ADJUST cannot catch it, as it only records writes to the TSC.
+
+Dropping X86_FEATURE_TSC_RELIABLE alone is not enough: Airmont has
+CONSTANT_TSC, NONSTOP_TSC and TSC_ADJUST, so check_system_tsc_reliable()
+still turns the watchdog off, and with TSC_ADJUST the bringup warp test
+is skipped as well. So, for this board only, do not mark the TSC
+reliable and keep the clocksource watchdog, as tsc=watchdog would. HPET
+is off on Braswell ("HPET dysfunctional in PC10"), but the ACPI PM timer
+is registered and becomes the watchdog. Its inter-CPU skew check reads
+the TSC on both cores every 0.5 s and marks the TSC unstable when they
+disagree, and timekeeping moves to acpi_pm. If the TSCs do agree, the
+only cost is the watchdog timer.
+
+tsc=nowatchdog on the command line still turns the watchdog off.
+
+---
+ arch/x86/include/asm/tsc.h |  1 +
+ arch/x86/kernel/tsc.c      | 10 ++++++++++
+ arch/x86/kernel/tsc_msr.c  | 22 ++++++++++++++++++++++
+ 3 files changed, 33 insertions(+)
+
+diff --git a/arch/x86/include/asm/tsc.h b/arch/x86/include/asm/tsc.h
+index 4d2d2f2..fb29c69 100644
+--- a/arch/x86/include/asm/tsc.h
++++ b/arch/x86/include/asm/tsc.h
+@@ -88,6 +88,7 @@ extern void mark_tsc_unstable(char *reason);
+ extern int unsynchronized_tsc(void);
+ extern int check_tsc_unstable(void);
+ extern void mark_tsc_async_resets(char *reason);
++extern void tsc_force_clocksource_watchdog(void);
+ extern unsigned long native_calibrate_cpu_early(void);
+ extern unsigned long native_calibrate_tsc(void);
+ extern unsigned long long native_sched_clock_from_tsc(u64 tsc);
+diff --git a/arch/x86/kernel/tsc.c b/arch/x86/kernel/tsc.c
+index ce10ae4..0522657 100644
+--- a/arch/x86/kernel/tsc.c
++++ b/arch/x86/kernel/tsc.c
+@@ -1215,6 +1215,16 @@ static void __init tsc_disable_clocksource_watchdog(void)
+ 	clocksource_tsc.flags &= ~CLOCK_SOURCE_MUST_VERIFY;
+ }
+ 
++/*
++ * Keep the clocksource watchdog on the TSC like tsc=watchdog does, also when
++ * check_system_tsc_reliable() would turn it off because of TSC_ADJUST. For
++ * platforms whose TSCs are known to drift apart; tsc=nowatchdog still wins.
++ */
++void tsc_force_clocksource_watchdog(void)
++{
++	tsc_watchdog = TSC_WATCHDOG_ON;
++}
++
+ static void __init check_system_tsc_reliable(void)
+ {
+ #if defined(CONFIG_MGEODEGX1) || defined(CONFIG_MGEODE_LX) || defined(CONFIG_X86_GENERIC)
+diff --git a/arch/x86/kernel/tsc_msr.c b/arch/x86/kernel/tsc_msr.c
+index 48e6cc1..254fca1 100644
+--- a/arch/x86/kernel/tsc_msr.c
++++ b/arch/x86/kernel/tsc_msr.c
+@@ -6,6 +6,7 @@
+  * Author: Bin Gao <bin.gao@intel.com>
+  */
+ 
++#include <linux/dmi.h>
+ #include <linux/kernel.h>
+ #include <linux/thread_info.h>
+ 
+@@ -157,6 +158,21 @@ static const struct x86_cpu_id tsc_msr_cpu_ids[] = {
+ 	{}
+ };
+ 
++/*
++ * Boards on which the TSCs of the cores have been seen to disagree although
++ * the SoC is in the table above. They keep the clocksource watchdog.
++ */
++static const struct dmi_system_id tsc_msr_unreliable_dmi_table[] = {
++	{
++		/* Samsung Chromebook 3, Braswell Celeron N3060 */
++		.matches = {
++			DMI_MATCH(DMI_SYS_VENDOR, "GOOGLE"),
++			DMI_MATCH(DMI_PRODUCT_NAME, "Celes"),
++		},
++	},
++	{}
++};
++
+ /*
+  * MSR-based CPU/TSC frequency discovery for certain CPUs.
+  *
+@@ -230,6 +246,12 @@ unsigned long cpu_khz_from_msr(void)
+ 	 * or not functional) so mark TSC reliable which removes the
+ 	 * requirement for a watchdog clocksource.
+ 	 */
++	if (dmi_check_system(tsc_msr_unreliable_dmi_table)) {
++		pr_info_once("tsc: not marked reliable on this board, keeping the clocksource watchdog\n");
++		tsc_force_clocksource_watchdog();
++		return res;
++	}
++
+ 	setup_force_cpu_cap(X86_FEATURE_TSC_RELIABLE);
+ 
+ 	return res;
+-- 
+2.50.0
