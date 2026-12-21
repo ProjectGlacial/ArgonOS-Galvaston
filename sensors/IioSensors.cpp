@@ -105,6 +105,44 @@ std::optional<Channel> findChannel(const std::string& dir, const std::string& ty
     return channel;
 }
 
+/**
+ * What a kernel driver does differently from the HID sensors this HAL was written for, by the start
+ * of the IIO device's name.
+ */
+struct DriverTraits {
+    // The accelerometer reads +g on the axis that points up, as Android does. A HID accelerometer
+    // follows Windows' convention instead, the opposite sign, and the HAL turns it over.
+    bool reportsSpecificForce = false;
+    // The sensor makes no data until sampling_frequency is set, and 0 turns it off. The ChromeOS EC
+    // (cros-ec-accel, cros-ec-gyro, cros-ec-mag) keeps a sensor off at 0 Hz and powered on at the
+    // last rate otherwise.
+    bool needsRate = false;
+};
+
+DriverTraits readDriverTraits(const std::string& iioName) {
+    static const std::array<std::pair<const char*, DriverTraits>, 1> kTraits = {{
+            {"cros-ec-", {true, true}},
+    }};
+    for (const auto& [prefix, traits] : kTraits) {
+        if (::android::base::StartsWith(iioName, prefix)) return traits;
+    }
+    return {};
+}
+
+/**
+ * Sets the rate (Hz) a sensor reports at: the type's own file (in_accel_sampling_frequency, what a
+ * HID hub has) or the device's (sampling_frequency, what the ChromeOS EC has). A driver with
+ * neither, or one the HAL may not write, is left alone.
+ */
+void writeSamplingFrequency(const std::string& dir, const std::string& type, long hertz) {
+    for (const std::string& name : {"/in_" + type + "_sampling_frequency",
+                                    std::string("/sampling_frequency")}) {
+        if (access((dir + name).c_str(), W_OK) != 0) continue;
+        ::android::base::WriteStringToFile(std::to_string(hertz), dir + name);
+        return;
+    }
+}
+
 std::string readDmi(const char* field) {
     std::string text;
     ::android::base::ReadFileToString(std::string("/sys/class/dmi/id/") + field, &text);
@@ -155,8 +193,12 @@ class IioAccelerometer : public Sensor {
   public:
     IioAccelerometer(int32_t handle, ISensorsEventCallback* callback, const std::string& iioName,
                      std::array<Channel, 3> axes, Matrix mount, std::string dir = "",
-                     bool buffered = false)
-        : Sensor(callback), mAxes(std::move(axes)), mMount(mount), mDir(std::move(dir)) {
+                     bool buffered = false, DriverTraits traits = {})
+        : Sensor(callback),
+          mAxes(std::move(axes)),
+          mMount(mount),
+          mDir(std::move(dir)),
+          mTraits(traits) {
         if (buffered) {
             mBuffer = std::make_unique<IioBuffer>(
                     mDir, std::array<std::string, 3>{"in_accel_x", "in_accel_y", "in_accel_z"});
@@ -176,6 +218,7 @@ class IioAccelerometer : public Sensor {
         if (enable) setBufferOn(true);
         Sensor::activate(enable);
         if (!enable) setBufferOn(false);
+        if (!enable && mTraits.needsRate && !mDir.empty()) writeSamplingFrequency(mDir, "accel", 0);
     }
 
   protected:
@@ -186,12 +229,14 @@ class IioAccelerometer : public Sensor {
             ALOGI("%s: accelerometer sample x=%.2f y=%.2f z=%.2f", mDir.c_str(), in[0], in[1], in[2]);
         }
         logOddMagnitude(in);
-        // IIO reports the gravity vector (an upright tablet reads -g on y), Android the force that
-        // holds the device up (+g on y): the axes are the same, the sign is the opposite.
+        // A HID sensor reports the gravity vector (an upright tablet reads -g on y), Android the
+        // force that holds the device up (+g on y): the axes are the same, the sign is the
+        // opposite. The ChromeOS EC already reports the force, so its samples keep their sign.
+        const float sign = mTraits.reportsSpecificForce ? 1.0f : -1.0f;
         std::array<float, 3> out;
         for (size_t row = 0; row < 3; row++) {
-            out[row] = -(mMount[row * 3] * in[0] + mMount[row * 3 + 1] * in[1] +
-                         mMount[row * 3 + 2] * in[2]);
+            out[row] = sign * (mMount[row * 3] * in[0] + mMount[row * 3 + 1] * in[1] +
+                               mMount[row * 3 + 2] * in[2]);
         }
         mLast = in;
         payload.set<EventPayload::Tag::vec3>(EventPayload::Vec3{
@@ -210,11 +255,7 @@ class IioAccelerometer : public Sensor {
     void onSamplingPeriod(int64_t samplingPeriodNs) override {
         if (mDir.empty() || samplingPeriodNs <= 0) return;
         const long hertz = std::max(1L, std::lround(1e9 / static_cast<double>(samplingPeriodNs)));
-        for (const char* name : {"/in_accel_sampling_frequency", "/sampling_frequency"}) {
-            if (access((mDir + name).c_str(), W_OK) != 0) continue;
-            ::android::base::WriteStringToFile(std::to_string(hertz), mDir + name);
-            return;
-        }
+        writeSamplingFrequency(mDir, "accel", hertz);
     }
 
   private:
@@ -289,6 +330,7 @@ class IioAccelerometer : public Sensor {
     std::array<Channel, 3> mAxes;
     Matrix mMount;
     std::string mDir;
+    DriverTraits mTraits;
     std::array<float, 3> mLast = {0, 0, 0};
     // The first samples and read failures go to the log, so a report shows whether the hub answers.
     static constexpr int kLoggedSamples = 5;
@@ -316,8 +358,15 @@ class IioVector3 : public Sensor {
   public:
     IioVector3(int32_t handle, ISensorsEventCallback* callback, Sensor::SensorType type,
                const std::string& label, const std::string& iioName, std::array<Channel, 3> axes,
-               Matrix mount, float unitFactor, float maxRange)
-        : Sensor(callback), mAxes(std::move(axes)), mMount(mount), mUnitFactor(unitFactor) {
+               Matrix mount, float unitFactor, float maxRange, std::string dir = "",
+               std::string iioType = "", DriverTraits traits = {})
+        : Sensor(callback),
+          mAxes(std::move(axes)),
+          mMount(mount),
+          mUnitFactor(unitFactor),
+          mDir(std::move(dir)),
+          mIioType(std::move(iioType)),
+          mTraits(traits) {
         fillInfo(mSensorInfo, handle, type, label + " (" + iioName + ")", kVendor);
         mSensorInfo.maxRange = maxRange;
         mSensorInfo.resolution = static_cast<float>(mAxes[0].scale * unitFactor);
@@ -326,7 +375,20 @@ class IioVector3 : public Sensor {
         mSensorInfo.flags = 0;
     }
 
+    // A sensor that only runs at a set rate (the ChromeOS EC's) gets the one the listeners asked
+    // for, and 0 when the last one goes.
+    void activate(bool enable) override {
+        Sensor::activate(enable);
+        if (!enable && mTraits.needsRate && !mDir.empty()) writeSamplingFrequency(mDir, mIioType, 0);
+    }
+
   protected:
+    void onSamplingPeriod(int64_t samplingPeriodNs) override {
+        if (!mTraits.needsRate || mDir.empty() || samplingPeriodNs <= 0) return;
+        const long hertz = std::max(1L, std::lround(1e9 / static_cast<double>(samplingPeriodNs)));
+        writeSamplingFrequency(mDir, mIioType, hertz);
+    }
+
     void readEventPayload(EventPayload& payload) override {
         std::array<float, 3> in = mLast;
         for (size_t i = 0; i < in.size(); i++) {
@@ -350,6 +412,9 @@ class IioVector3 : public Sensor {
     std::array<Channel, 3> mAxes;
     Matrix mMount;
     float mUnitFactor;
+    std::string mDir;
+    std::string mIioType;
+    DriverTraits mTraits;
     std::array<float, 3> mLast = {0, 0, 0};
 };
 
@@ -430,16 +495,23 @@ class IioLight : public OnChangeSensor {
     float mLast = 0;
 };
 
-// Where a HID sensor hub (the ISH of Intel laptops, a Surface's hub) lists its sensors, before their IIO
-// drivers have made the IIO devices.
+// Where a sensor hub (the ISH of Intel laptops, a Surface's hub, a ChromeOS EC's sensor hub) lists its
+// sensors, before their IIO drivers have made the IIO devices.
 constexpr const char* kPlatformDevices = "/sys/bus/platform/devices";
+// The ISH's clients: the one the ChromeOS EC driver (cros_ec_ishtp) binds to is there as soon as the
+// hub's firmware runs, before the EC driver has made its sensors.
+constexpr const char* kIshtpDevices = "/sys/bus/ishtp/devices";
+constexpr const char* kCrosEcIshtpClient = "{7B7154D0-56F4-4BDC-B0D8-9E7CDAE0D6A0}";
 
 bool isHidSensorHubUp() {
     std::error_code error;
     for (const auto& entry : std::filesystem::directory_iterator(kPlatformDevices, error)) {
-        if (entry.path().filename().string().rfind("HID-SENSOR-", 0) == 0) return true;
+        const std::string name = entry.path().filename().string();
+        for (const char* prefix : {"HID-SENSOR-", "cros-ec-accel", "cros-ec-gyro", "cros-ec-mag"}) {
+            if (name.rfind(prefix, 0) == 0) return true;
+        }
     }
-    return false;
+    return hasFile(std::string(kIshtpDevices) + "/" + kCrosEcIshtpClient);
 }
 
 size_t countIioDevices() {
@@ -507,7 +579,8 @@ std::shared_ptr<Sensor> makeAccelerometer(const std::string& dir, const std::str
                      ::android::base::EndsWith(z->path, "_raw");
     return std::make_shared<IioAccelerometer>(nextHandle(), callback, name,
                                               std::array<Channel, 3>{*x, *y, *z}, mount, dir,
-                                              raw && isBufferedHidSensor(dir));
+                                              raw && isBufferedHidSensor(dir),
+                                              readDriverTraits(name));
 }
 
 std::shared_ptr<Sensor> makeLight(const std::string& dir, const std::string& name,
@@ -527,7 +600,8 @@ std::shared_ptr<Sensor> makeVector3(const std::string& dir, const std::string& n
     if (!x || !y || !z) return nullptr;
     return std::make_shared<IioVector3>(nextHandle(), callback, sensorType, label, name,
                                         std::array<Channel, 3>{*x, *y, *z},
-                                        readMountMatrix(dir, type), unitFactor, maxRange);
+                                        readMountMatrix(dir, type), unitFactor, maxRange, dir, type,
+                                        readDriverTraits(name));
 }
 
 // rad/s both in IIO and in Android. HID gyroscopes reach 2000 degrees per second.

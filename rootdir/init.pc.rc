@@ -36,6 +36,8 @@ on post-fs
     exec_background - root root -- /system/bin/sh /vendor/bin/pc-bt-firmware.sh
     # The Flex10A's touchscreen firmware, downloaded on an earlier boot (pc-touch-firmware.sh).
     exec_background - root root -- /system/bin/sh /vendor/bin/pc-touch-firmware.sh
+    # The ISH firmware of ChromeOS laptops, downloaded on an earlier boot (pc-ish-firmware.sh).
+    exec_background - root root -- /system/bin/sh /vendor/bin/pc-ish-firmware.sh
     # Firmware of Broadcom Wi-Fi cards b43 drives, downloaded on an earlier boot, bound where the kernel looks, then
     # b43 itself, which ueventd does not load (pc-b43-firmware.sh).
     exec_background - root root -- /system/bin/sh /vendor/bin/pc-b43-firmware.sh
@@ -115,11 +117,21 @@ service pc-bt-firmware /system/bin/sh /vendor/bin/pc-bt-firmware.sh download
 on property:sys.boot_completed=1
     start pc-bt-firmware
     start pc-touch-firmware
+    start pc-ish-firmware
     start pc-b43-firmware
 
 # The Mobile Demand Flex10A's touchscreen firmware (#294): downloaded from the maker's driver package and converted,
 # once the system is up and the network is not metered (rootdir/pc-touch-firmware.sh). Does nothing on other PCs.
 service pc-touch-firmware /system/bin/sh /vendor/bin/pc-touch-firmware.sh download
+    user root
+    group root inet
+    oneshot
+    disabled
+
+# The firmware of a ChromeOS laptop's Integrated Sensor Hub (#448, Dell Latitude 7410 Chromebook Enterprise): it comes with
+# ChromeOS, not with linux-firmware, so the PC downloads the file its ISH asked for once the system is up and the network is
+# not metered (rootdir/pc-ish-firmware.sh). Does nothing on a PC whose ISH asks for no file of its table.
+service pc-ish-firmware /system/bin/sh /vendor/bin/pc-ish-firmware.sh download
     user root
     group root inet
     oneshot

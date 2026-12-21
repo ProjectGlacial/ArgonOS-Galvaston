@@ -16,6 +16,9 @@ modalias_handling enabled
 
 # Keyboard backlight of MacBooks (applesmc): system_server writes it when the keyboard backlight keys are pressed (#158).
 /sys/class/leds/smc::kbd_backlight    brightness    0664   system     system
+# Keyboard backlight of the Wilco EC (Dell Latitude 7410 Chromebook Enterprise, wilco_ec), found through
+# keyboard/Vendor_0001_Product_0001_Version_ab83.idc (#448).
+/sys/class/leds/platform::kbd_backlight    brightness    0664   system     system
 
 # i915's GPU error state (the process behind a GPU HANG): root-only from the kernel, and the Diagnostics app (user
 # system) copies it into the logs zip (#387).

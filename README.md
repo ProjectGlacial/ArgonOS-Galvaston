@@ -1385,6 +1385,40 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   (at post-fs on later boots), and `silead_ts` is bound to the device again once per boot (marker in `/dev`).
   `persist.vendor.pc.touchfw.download=0` turns the download off; log: `logcat -s pc-touch-firmware`.
 
+  **Dell Latitude 7410 Chromebook Enterprise (drallion, #448).** Its sensors and keyboard backlight come through three
+  parts, two of them in the kernel (`kernel/pc.config`, patch `0079`):
+  - *ISH firmware.* The Intel Integrated Sensor Hub runs ChromeOS's own firmware. The kernel (`ishtp-fw-loader`) loads the
+    file named by the `firmware-name` property of the ISH in the ACPI tables, here `intel/drallion_ish.bin` (the log says
+    `Direct firmware load for intel/drallion_ish.bin failed with error -2`); it is not in linux-firmware, whose
+    `intel/ish/` holds other, newer platforms and ships as before. `rootdir/pc-ish-firmware.sh` has a table (file, URL,
+    sha256 of the package and of the file) and, once the system is up and the network is not metered, downloads the file the
+    kernel asked for and did not find (the package the reporter published on #448, checked against both sums), keeps it in
+    `/metadata/pc-firmware/ish`, and binds it over the empty placeholder `/vendor/firmware/intel/drallion_ish.bin`
+    (`ish/firmware/placeholder/`, `device.mk`; at post-fs on later boots). If the kernel asked before the file was there, the
+    ISH is bound to `intel_ish_ipc` again once per boot (marker in `/dev`), which is what the reporter did by hand.
+    Another board needs one line in the table and one placeholder. `persist.vendor.pc.ishfw.download=0` turns the download
+    off; log: `logcat -s pc-ish-firmware`.
+  - *Sensors.* `cros_ec_ishtp` and the ChromeOS EC's IIO drivers (`cros-ec-accel` with the labels `accel-display` and
+    `accel-base`, `cros-ec-gyro`, `cros-ec-mag`, `cros-ec-lid-angle`) make the devices, and the sensors HAL
+    (`sensors/IioSensors.cpp`) takes them by their channels as any IIO device (`in_accel_x_raw` with the shared
+    `in_accel_scale`, in m/s², rad/s and gauss). Three things are particular to the EC: its accelerometer reports the force
+    that holds the device up, as Android does, where a HID one reports the opposite, so the HAL keeps its sign
+    (`DriverTraits`, by the device name `cros-ec-`); a sensor of the EC produces nothing until `sampling_frequency` is set
+    and 0 turns it off, so the HAL writes the listeners' rate on activation and 0 when the last one goes (accelerometer,
+    gyroscope and magnetometer); and the hub is announced by the ISH client of the EC (`/sys/bus/ishtp/devices/{7B7154D0-...}`)
+    or by `cros-ec-accel`, `cros-ec-gyro` and `cros-ec-mag` platform devices, so the HAL waits for the IIO devices as it
+    does for HID hubs (SensorService reads the list once, at boot). The display's accelerometer is listed first and turns
+    the screen; the EC's standard frame of the lid sensor is Android's, so no mount matrix is needed. The base's
+    accelerometer, gyroscope and magnetometer sit in the keyboard, so their axes are the base's, not the screen's.
+  - *Keyboard backlight.* It is not on the ISH's EC but on the Wilco EC of the main board (ACPI `GOOG000C`): `CONFIG_WILCO_EC`
+    registers the LED `platform::kbd_backlight`. `wilco_ec` links against `cros_ec_lpcs`, which refused to load under
+    MrChromebox's firmware (`cros_ec_lpcs: unsupported system.`: BIOS version without `Google_` and vendor `Google`, not
+    `GOOGLE`), so patch `0079` lets it load, registering nothing, when the Wilco ACPI device is there.
+    `keyboard/Vendor_0001_Product_0001_Version_ab83.idc` (the untranslated i8042 keyboard; it repeats the orientation line of
+    `Vendor_0001_Product_0001.idc`, which a version-specific file replaces) points the keyboard at that LED, and
+    `rootdir/ueventd.rc` makes its `brightness` writable by `system`, so the backlight keys go through Android's own
+    controller. Needs the kernel with `WILCO_EC` and patch `0079`; not checked on the laptop yet.
+
   **Screen and touch orientation of the Flex10A (#294).** The panel is 800x1280 portrait (DSI), mounted in the landscape
   case with its top on the left, so the firmware's screens are sideways. Kernel patch `0054` adds it to
   `drm_panel_orientation_quirks` (same DMI, exact match) as right side up, the Steam Deck's entry: the connector's
