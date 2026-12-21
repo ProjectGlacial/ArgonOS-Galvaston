@@ -1,0 +1,28 @@
+From: neariot <neariot@users.noreply.github.com>
+Date: Mon, 19 Oct 2026 18:08:43 +0800
+Subject: [PATCH] media: ipu-bridge: add the GalaxyCore GC5024
+
+Without an entry for GCTI5024 the CIO2 bridge skips the sensor: no software
+nodes, no endpoint, and the GC5024 driver (0074) never binds on the Huawei
+MateBook HZ-W19 and MateBook E (#483). One link frequency, 420 MHz, the one
+the driver reports.
+
+From neariot's huawei-matebook-e-camera, GPL-2.0:
+  https://github.com/neariot/huawei-matebook-e-camera
+  commit a101f1c29c6d135d876c721566c91790261956c3,
+  patches/0001-media-ipu-bridge-add-GalaxyCore-GC5024-sensor.patch
+Moved to the top of the list, which is sorted by ACPI HID.
+
+diff --git a/drivers/media/pci/intel/ipu-bridge.c b/drivers/media/pci/intel/ipu-bridge.c
+index b8df785c6..38a5c866a 100644
+--- a/drivers/media/pci/intel/ipu-bridge.c
++++ b/drivers/media/pci/intel/ipu-bridge.c
+@@ -50,6 +50,8 @@
+  * Please keep the list sorted by ACPI HID.
+  */
+ static const struct ipu_sensor_config ipu_supported_sensors[] = {
++	/* GalaxyCore GC5024 */
++	IPU_SENSOR_CONFIG("GCTI5024", 1, 420000000),
+ 	/* Himax HM11B1 */
+ 	IPU_SENSOR_CONFIG("HIMX11B1", 1, 384000000),
+ 	/* Himax HM2170 */

@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: neariot <neariot@users.noreply.github.com>
+Date: Mon, 19 Oct 2026 18:08:43 +0800
+Subject: [PATCH] libcamera: add the GalaxyCore GC5024
+
+The GC5024 (5 MP, 10-bit Bayer, 1.4 um pixels) is the front camera of the
+Huawei MateBook HZ-W19 and MateBook E, behind an Intel IPU3. The IPU3 IPA
+refuses a sensor without a camera sensor helper, so the camera never
+started:
+
+- a sensor helper: the driver's gain code is the gain in 1/64 steps, and
+  the sensor removes its own black level;
+- static properties: pixel size and the 2-frame exposure, gain and
+  blanking delays;
+- setTestPatternMode(Off) succeeds on a sensor without test patterns. The
+  IPU3 pipeline turns the test pattern off on every start, and a sensor
+  driver without V4L2_CID_TEST_PATTERN (the GC5024's) made that fail with
+  -EINVAL unless the uninitialised testPatternMode_ happened to be Off.
+
+From neariot's huawei-matebook-e-camera:
+  https://github.com/neariot/huawei-matebook-e-camera
+  commit a101f1c29c6d135d876c721566c91790261956c3,
+  patches/0003-libcamera-add-GalaxyCore-GC5024-support.patch
+Left out of that patch: the IPU3 black level of 0 and gamma of 2.2, and
+the 1920x1080 viewfinder size, which would change every IPU3 sensor (the
+Surface Go's too), and the IPU3 pipeline's own test pattern check, which
+the sensor change makes unneeded. No tuning file: the project's gc5024.yaml
+is uncalibrated.yaml without the Ccm, whose fallback is the unit matrix.
+
+Issue #483 of android_device_pc_x86_64.
+---
+ src/ipa/libipa/camera_sensor_helper.cpp           | 13 +++++++++++++
+ src/libcamera/sensor/camera_sensor_legacy.cpp     |  4 ++++
+ src/libcamera/sensor/camera_sensor_properties.cpp | 12 ++++++++++++
+ src/libcamera/sensor/camera_sensor_raw.cpp        |  4 ++++
+ 4 files changed, 33 insertions(+)
+
+diff --git a/src/ipa/libipa/camera_sensor_helper.cpp b/src/ipa/libipa/camera_sensor_helper.cpp
+index 359040e..21377ff 100644
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -519,6 +519,19 @@ public:
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("gc08a3", CameraSensorHelperGc08a3)
+ 
++class CameraSensorHelperGc5024 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperGc5024()
++	{
++		/* The sensor subtracts its own black level (on-chip BLC). */
++		blackLevel_ = 0;
++		/* The driver's gain code is the gain in units of 1/64. */
++		gain_ = AnalogueGainLinear{ 1, 0, 0, 64 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("gc5024", CameraSensorHelperGc5024)
++
+ class CameraSensorHelperHm1246 : public CameraSensorHelper
+ {
+ public:
+diff --git a/src/libcamera/sensor/camera_sensor_legacy.cpp b/src/libcamera/sensor/camera_sensor_legacy.cpp
+index 792e4b0..5bf0a03 100644
+--- a/src/libcamera/sensor/camera_sensor_legacy.cpp
++++ b/src/libcamera/sensor/camera_sensor_legacy.cpp
+@@ -1019,6 +1019,10 @@ int CameraSensorLegacy::setTestPatternMode(controls::draft::TestPatternModeEnum
+ 		return 0;
+ 
+ 	if (testPatternModes_.empty()) {
++		/* A sensor without test patterns is always in the "off" mode. */
++		if (mode == controls::draft::TestPatternModeOff)
++			return 0;
++
+ 		LOG(CameraSensor, Error)
+ 			<< "Camera sensor does not support test pattern modes.";
+ 		return -EINVAL;
+diff --git a/src/libcamera/sensor/camera_sensor_properties.cpp b/src/libcamera/sensor/camera_sensor_properties.cpp
+index 20cfd0b..545284d 100644
+--- a/src/libcamera/sensor/camera_sensor_properties.cpp
++++ b/src/libcamera/sensor/camera_sensor_properties.cpp
+@@ -132,6 +132,18 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 				.hblankDelay = 2
+ 			},
+ 		} },
++		{ "gc5024", {
++			.unitCellSize = { 1400, 1400 },
++			.testPatternModes = {
++				{ controls::draft::TestPatternModeOff, 0 },
++			},
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 2,
++				.hblankDelay = 2
++			},
++		} },
+ 		{ "hi846", {
+ 			.unitCellSize = { 1120, 1120 },
+ 			.testPatternModes = {
+diff --git a/src/libcamera/sensor/camera_sensor_raw.cpp b/src/libcamera/sensor/camera_sensor_raw.cpp
+index 55b386c..3c15cf5 100644
+--- a/src/libcamera/sensor/camera_sensor_raw.cpp
++++ b/src/libcamera/sensor/camera_sensor_raw.cpp
+@@ -1130,6 +1130,10 @@ int CameraSensorRaw::setTestPatternMode(controls::draft::TestPatternModeEnum mod
+ 		return 0;
+ 
+ 	if (testPatternModes_.empty()) {
++		/* A sensor without test patterns is always in the "off" mode. */
++		if (mode == controls::draft::TestPatternModeOff)
++			return 0;
++
+ 		LOG(CameraSensor, Error)
+ 			<< "Camera sensor does not support test pattern modes.";
+ 		return -EINVAL;

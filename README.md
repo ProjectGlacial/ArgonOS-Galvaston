@@ -1186,7 +1186,7 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   `Vendor_0a5c_Product_4502.idc` (Surface Pro 7+ Type Cover touchpad over Bluetooth, #354) and
   `Vendor_3175_Product_a001.idc` (Brydge 12.3 Pro+, #166) raise libgestures' Palm Pressure: their contacts
   read above the default of 200, so every touch was taken as a palm.
-- **Huawei MateBook 2016 HZ-W19**: tested on 20261204-2053. Sound, Wi-Fi on 5 GHz, Bluetooth, sensors, suspend and battery work. The volume rocker works without any option on 20261214-1847 (the `intel_hid` fix was accepted upstream). The GalaxyCore GC5024 camera and the FPC fingerprint reader have no driver.
+- **Huawei MateBook 2016 HZ-W19**: tested on 20261204-2053. Sound, Wi-Fi on 5 GHz, Bluetooth, sensors, suspend and battery work. The volume rocker works without any option on 20261214-1847 (the `intel_hid` fix was accepted upstream). The GalaxyCore GC5024 camera has a driver since #483 (not tested yet); the FPC fingerprint reader has none.
 - **Lenovo Legion Go 2 controller** (#236, 17ef:61eb in XInput mode): `xpad` reports it as "Generic X-Box pad",
   with the right stick on `ABS_RX`/`ABS_RY` and the triggers on `ABS_Z`/`ABS_RZ`. Android's `Generic.kl` reads
   `ABS_Z`/`ABS_RZ` as the right stick, so the triggers moved the right stick.
@@ -1473,6 +1473,14 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   default and what Android's AF off gets, so the lens stays put (at 1 m, or at `LensPosition`); auto scans once per
   `AfTrigger`; continuous keeps scanning as before. The HAL still reports only AF off. `LensPosition` maps linearly
   onto the 1024 VCM steps (0 is infinity, the last step 10 cm) until lenses get a calibration.
+  The GalaxyCore GC5024 front camera of the Huawei MateBook HZ-W19 and MateBook E (#483, not tested yet) comes from
+  [neariot's huawei-matebook-e-camera](https://github.com/neariot/huawei-matebook-e-camera) (GPL-2.0): its sensor
+  driver (`kernel/patches/0074`, `CONFIG_VIDEO_GC5024` in `pc.config`), ipu-bridge's `GCTI5024` entry (`0075`)
+  and the TPS68470 board data of both models (`0076`; the HZ-W19's matches any INT3472 instance). It streams the
+  1920x1080 crop at 30 fps (`options gc5024 mode_1080p=1` in `kernel/modules.options`): the full 2592x1944 mode is
+  below 30 fps, and libcamera's HAL drops such YUV streams. `camera/libcamera/patches/0009` gives libcamera its
+  sensor helper and properties (the IPU3 IPA refuses a sensor without a helper) and lets a sensor without test
+  patterns turn them off. It takes `uncalibrated.yaml`.
 - **FaceTime HD camera (MacBooks)**: the Broadcom 1570 PCIe camera (`14e4:1570`) of 2012 to 2017 MacBooks has no USB
   or UVC side, so it needs [patjak's `facetimehd`](https://github.com/patjak/facetimehd) (GPL-2.0, our fork [mateusseiboth/facetimehd](https://github.com/mateusseiboth/facetimehd)), built out of tree
   by `kernel/build_facetimehd.sh` (the commit is pinned in the script; it compiles unchanged against 7.2) and

@@ -44,3 +44,8 @@ options snd_sof_pci_intel_nvl softdep pre: snd_hda_codec_intelhdmi
 # wakeup) then never answered HCI Reset again until it was replugged ("Opcode 0x1003 tx timeout", the stack
 # aborting on RESET 0x0c03).
 options btusb enable_autosuspend=0
+
+# The GC5024 front camera (#483, kernel/patches/0074) streams 1920x1080 (a crop of the middle of the sensor) at
+# 30 fps. Its full 2592x1944 mode runs below 30 fps, and libcamera's Android HAL drops YUV streams that cannot
+# reach 30 fps, so the camera would show no preview sizes.
+options gc5024 mode_1080p=1
