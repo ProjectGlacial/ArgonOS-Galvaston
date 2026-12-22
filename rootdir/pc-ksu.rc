@@ -1,5 +1,6 @@
-# Settings > System > KernelSU (persist.sys.pc.ksu, off unless set to true): pc-init loads KernelSU's module only with
-# pc.ksu=1 or while /metadata/pc-ksu.on is there and /metadata/pc-ksu.off is not (initrd/pc_init.c). /metadata, not
+# Settings > System > KernelSU (persist.sys.pc.ksu, on unless set to false): pc-init loads KernelSU's module on every
+# start unless /metadata/pc-ksu.off is there or the kernel command line has pc.ksu=0 (initrd/pc_init.c).
+# /metadata/pc-ksu.on is unused by pc-init, kept so the choice stays known. /metadata, not
 # /data: pc-init reads it before Android starts, and /data may be encrypted then. A system rc file: its commands run as
 # init, which may write /metadata.
 on property:persist.sys.pc.ksu=false

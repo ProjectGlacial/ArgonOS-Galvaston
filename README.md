@@ -354,8 +354,8 @@ lists every install on the computer plus the other systems it finds (Windows, ot
 Kernel command line: `pc.src=<folder>` (default `lineage`), `pc.live=1` (data in RAM),
 `pc.persist=1` with `pc.live=1` (data in `LineageOS/userdata.img` on the stick, see below), `pc.addons=0` with
 `pc.live=1` (leave out the add-on zips of `lineage-pc-addons/`, see "Google apps in the live session"),
-`pc.previous=1` (boot the previous system), `pc.apex_reset=1` (remove the decompressed APEXes once), `pc.ksu=1`
-(load KernelSU before Android starts, see "Root access"; `pc.ksu=0` never loads it), `pc.id=<id>` (only a folder holding `install-<id>.id`; the
+`pc.previous=1` (boot the previous system), `pc.apex_reset=1` (remove the decompressed APEXes once), `pc.ksu=0`
+(start without KernelSU, which is otherwise loaded before Android starts, see "Root access"), `pc.id=<id>` (only a folder holding `install-<id>.id`; the
 live ISO uses `pc.id=live`, so a USB stick and an installed system never boot each other; a live boot also
 requires the folder's `kernel` to be the running one, read from the bzImage's version text, so an older live ISO kept on an
 internal disk is skipped and the stick that was booted is used, #290 #410), plus `androidboot.hardware=pc` and
@@ -2432,16 +2432,18 @@ checks (the client is `/system_ext/bin/pcroot/pcroot-client`, on no PATH, and a 
 shadowed); turning the switch on mounts it as `/vendor/xbin/su` and turning it off removes it, in every process,
 without a reboot. Details: packages/apps/PcRoot/README.md.
 
-KernelSU is off by default (20261221-1630 had it on, and loading it killed init on Intel CPUs with IBT, 11th
-generation and newer: a control protection fault in `load_module`, #494). Its module (`external/kernelsu`, our fork of
-tiann/KernelSU v3.3.2, built by `kernel/build_kernelsu.sh` and signed with the builder's key like the other modules) is
-in every image as `/vendor/lib/modules/kernelsu.ko`. pc-init loads it when the kernel command line has `pc.ksu=1` (the
-GRUB entry "LineageOS (<place>), KernelSU" in the install's more options submenu, or "LineageOS (KernelSU)" on the
-live ISO) or when Settings > System > KernelSU is on: that switch sets `persist.sys.pc.ksu`, and init
-(`rootdir/pc-ksu.rc`) keeps `/metadata/pc-ksu.on` while it is on and `/metadata/pc-ksu.off` while it is off, which
-pc-init reads before Android starts. `pc.ksu=0` never loads it. Install KernelSU's
+KernelSU is on by default. Its module (`external/kernelsu`, our fork of tiann/KernelSU v3.3.2, built by
+`kernel/build_kernelsu.sh` and signed with the builder's key like the other modules) is in every image as
+`/vendor/lib/modules/kernelsu.ko`, and pc-init loads it on every start, also after an update of an older install (the
+initrd comes with the update). It starts without it when the kernel command line has `pc.ksu=0` (the GRUB entry
+"LineageOS (<place>), without KernelSU" in the install's more options submenu, or "LineageOS (without KernelSU)" on the
+live ISO) or when Settings > System > KernelSU is off: that switch sets `persist.sys.pc.ksu`, and init
+(`rootdir/pc-ksu.rc`) keeps `/metadata/pc-ksu.off` while it is off, which pc-init reads before Android starts.
+20261221-1630's module killed init on Intel CPUs with IBT (11th generation and newer, #494): it called kernel functions
+found through kallsyms by pointer, and IBT stops an indirect call that does not land on an ENDBR. Our fork calls them as
+static calls (a6c89f64), and 20261222-0749 had KernelSU off by default meanwhile; a switch turned off there stays off. Install KernelSU's
 manager (upstream's APK, v3.3.2 or newer) to grant root and add modules; without it no app gets root from KernelSU.
-If a KernelSU module stops the start, start the main entry (without `pc.ksu=1`) and turn the switch off, or press the volume
+If a KernelSU module stops the start, start the entry without KernelSU and turn the switch off, or press the volume
 down key three times or more while it starts (KernelSU's safe mode: modules off) and remove the module in the
 manager. It is not built into the kernel because it patches the kernel's syscall path at load time, which takes back
 a Spectre mitigation (branch history injection) while it is loaded.

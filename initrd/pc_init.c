@@ -20,9 +20,10 @@
  *   pc.id=ID        only accept a folder holding install-ID.id (written by the installer; the live ISO
  *                   uses pc.id=live), so an installed system and the live USB stick never get mixed up
  *   pc.addons=0     with pc.live=1: leave out the add-on zips in lineage-pc-addons/ on the stick
- *   pc.ksu=1        load KernelSU's module (the system's /vendor/lib/modules/kernelsu.ko) before Android starts,
- *                   as the boot entry "KernelSU" does; without pc.ksu it is loaded only when Settings turned it on
- *                   (/metadata/pc-ksu.on, and no /metadata/pc-ksu.off); pc.ksu=0 never loads it
+ *   pc.ksu=0        start without KernelSU, whose module (the system's /vendor/lib/modules/kernelsu.ko) is
+ *                   otherwise loaded before Android starts unless Settings turned it off (/metadata/pc-ksu.off);
+ *                   the boot entry "without KernelSU" has it, the way back when a KernelSU module stops the start;
+ *                   pc.ksu=1 loads it even when Settings turned it off
  *
  * With pc.live=1 the folder's kernel must also be the running one (the bzImage's version text against
  * uname), so an older live ISO kept on an internal disk is skipped and the stick that was booted is found.
@@ -2680,15 +2681,15 @@ static void start_kernel_log(void)
 		close(out);
 }
 
-/* KernelSU's module from the system being started (kernel/build_kernelsu.sh), loaded with pc.ksu=1 or when Settings'
- * KernelSU switch is on. Off by default: on Intel CPUs with IBT (11th generation and newer) loading it as PID 1
- * killed init with a control protection fault (#494). It goes in while pc-init is PID 1, before Android's init:
+/* KernelSU's module from the system being started (kernel/build_kernelsu.sh), loaded on every start unless pc.ksu=0
+ * or Settings' KernelSU switch is off. 20261222-0749 had it off by default, while the module of 20261221-1630 killed
+ * init on Intel CPUs with IBT (#494, fixed in the module); a switch turned off there stays off. It goes in while
+ * pc-init is PID 1, before Android's init:
  * KernelSU then hooks the start of `init selinux_setup` as its own first stage would. A module that does not load (a
  * system from before KernelSU, a kernel it was not built for) only costs the root. */
 #define KSU_MODULE ANDROID_ROOT "/system/vendor/lib/modules/kernelsu.ko"
-/* Kept by init for Settings' KernelSU switch (persist.sys.pc.ksu, rootdir/pc-ksu.rc): .on while it is on, .off while
- * it is off. /metadata is mounted by now, while /data may be encrypted. */
-#define KSU_ON_MARK ANDROID_ROOT "/metadata/pc-ksu.on"
+/* Kept by init for Settings' KernelSU switch (persist.sys.pc.ksu, rootdir/pc-ksu.rc): .off while it is off (and .on,
+ * unused now, while it is on). /metadata is mounted by now, while /data may be encrypted. */
 #define KSU_OFF_MARK ANDROID_ROOT "/metadata/pc-ksu.off"
 
 /* 1 when KernelSU is loaded. */
@@ -2698,7 +2699,7 @@ static int load_kernelsu(const struct options *o)
 		say("pc.ksu=0: starting without KernelSU");
 		return 0;
 	}
-	if (o->ksu == KSU_SETTINGS && (access(KSU_ON_MARK, F_OK) || !access(KSU_OFF_MARK, F_OK))) {
+	if (o->ksu == KSU_SETTINGS && !access(KSU_OFF_MARK, F_OK)) {
 		say("KernelSU is off in Settings: starting without it");
 		return 0;
 	}
