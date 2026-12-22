@@ -1,0 +1,107 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mateus Seiboth <mateusseiboth@gmail.com>
+Date: Tue, 22 Dec 2026 08:43:03 -0400
+Subject: [PATCH] ipa: ipu3: log the white balance and the black level
+
+A Surface Pro 6 rear camera (OV8865) came out green, with a neutral
+surface at R 36, G 124, B 85, and its log said nothing about why: the
+IPU3 IPA's white balance and black level correction log only at debug
+level.
+
+Every 60 frames the white balance now logs, at info level, how many
+zones were bright enough to count (with 10 or fewer the gains are left
+as they were), the zones' means and the gains it chose, and the black
+level correction logs its value once per stream. That tells a white
+balance that never converges in a dark scene from a black level that
+takes too much off the red and blue channels.
+
+Issue #466 of android_device_pc_x86_64.
+---
+ src/ipa/ipu3/algorithms/awb.cpp | 22 +++++++++++++++++++++-
+ src/ipa/ipu3/algorithms/blc.cpp |  9 ++++++++-
+ 2 files changed, 29 insertions(+), 2 deletions(-)
+
+diff --git a/src/ipa/ipu3/algorithms/awb.cpp b/src/ipa/ipu3/algorithms/awb.cpp
+index 84d9f62..7202ea4 100644
+--- a/src/ipa/ipu3/algorithms/awb.cpp
++++ b/src/ipa/ipu3/algorithms/awb.cpp
+@@ -465,7 +465,7 @@ Ipu3AwbStats Awb::calculateRgbMeans(const ipu3_uapi_stats_3a *stats)
+ /**
+  * \copydoc libcamera::ipa::Algorithm::process
+  */
+-void Awb::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
++void Awb::process(IPAContext &context, const uint32_t frame,
+ 		  IPAFrameContext &frameContext,
+ 		  [[maybe_unused]] const ipu3_uapi_stats_3a *stats,
+ 		  ControlList &metadata)
+@@ -474,6 +474,26 @@ void Awb::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 
+ 	awbAlgo_.process(context.activeState.awb, frameContext.awb, awbStats,
+ 			 kDefaultLux, metadata);
++
++	/*
++	 * Every kLogInterval frames, what the white balance worked from and
++	 * what it chose: the zones bright enough to count (fewer than 11 and
++	 * the gains are left as they were), the green-normalised means of the
++	 * zones and the gains. A camera that came out green showed none of
++	 * this in its log (#466).
++	 */
++	static constexpr uint32_t kLogInterval = 60;
++	if (frame % kLogInterval == 0) {
++		const RGB<double> &gains = context.activeState.awb.automatic.gains;
++		LOG(IPU3Awb, Info)
++			<< "frame " << frame << ": " << zones_.size()
++			<< " zones of " << kAwbStatsSizeX * kAwbStatsSizeY
++			<< (awbStats.valid() ? "" : " (too few, gains kept)")
++			<< ", means " << awbStats.rgbMeans()
++			<< ", gains r " << gains.r() << " g " << gains.g()
++			<< " b " << gains.b() << ", auto "
++			<< context.activeState.awb.autoEnabled;
++	}
+ }
+ 
+ REGISTER_IPA_ALGORITHM(Awb, "Awb")
+diff --git a/src/ipa/ipu3/algorithms/blc.cpp b/src/ipa/ipu3/algorithms/blc.cpp
+index bea9ccc..2ba5e11 100644
+--- a/src/ipa/ipu3/algorithms/blc.cpp
++++ b/src/ipa/ipu3/algorithms/blc.cpp
+@@ -7,6 +7,8 @@
+ 
+ #include "blc.h"
+ 
++#include <libcamera/base/log.h>
++
+ /**
+  * \file blc.h
+  * \brief IPU3 Black Level Correction control
+@@ -16,6 +18,8 @@ namespace libcamera {
+ 
+ namespace ipa::ipu3::algorithms {
+ 
++LOG_DEFINE_CATEGORY(IPU3Blc)
++
+ /**
+  * \class BlackLevelCorrection
+  * \brief A class to handle black level correction
+@@ -61,7 +65,7 @@ static uint16_t readBlackLevel(const IPAContext &context)
+  * channel and enable the corresponding ImgU block processing.
+  */
+ void BlackLevelCorrection::prepare(IPAContext &context,
+-				   [[maybe_unused]] const uint32_t frame,
++				   const uint32_t frame,
+ 				   [[maybe_unused]] IPAFrameContext &frameContext,
+ 				   ipu3_uapi_params *params)
+ {
+@@ -73,6 +77,9 @@ void BlackLevelCorrection::prepare(IPAContext &context,
+ 	 * tuning processes.
+ 	 */
+ 	const uint16_t level = readBlackLevel(context);
++	/* Once per stream, with the white balance's lines (#466). */
++	if (frame == 0)
++		LOG(IPU3Blc, Info) << "black level " << level << " of 1023";
+ 
+ 	params->obgrid_param.gr = level;
+ 	params->obgrid_param.r = level;
+-- 
+2.56.1
+
