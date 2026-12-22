@@ -76,3 +76,5 @@ vendor.pc.gpu.render_node u:object_r:vendor_pc_gpu_prop:s0 exact string
 
 # Set by the display HAL (drm_hwcomposer): whether the primary display is a monitor (1) or the PC's own panel (0).
 vendor.pc.display.primary_is_monitor u:object_r:vendor_pc_display_prop:s0 exact bool
+# drm_hwcomposer saw a screen that can vary its refresh (#351): Settings > Display shows the VRR switch.
+vendor.pc.display.vrr_capable u:object_r:vendor_pc_display_prop:s0 exact bool
