@@ -10,13 +10,15 @@
 # file is bound over it.
 #
 # Runs at post-fs (init.pc.rc: binds a file already stored, nothing else) and with "download" once the system is up
-# (service pc-ish-firmware, boot_completed). The file to get is the one the kernel asked for and did not find (its
-# "Direct firmware load for intel/..." line), so a PC whose ISH asks for nothing of the table is left alone.
+# (service pc-ish-firmware, boot_completed). The file to get is the one of this board (its DMI board name, the same
+# board the ACPI "firmware-name" is made for) when the PC has an ISH, so any other PC is left alone. The kernel's
+# "Direct firmware load for intel/..." line was the test before: by boot_completed the audit messages had pushed it
+# out of the kernel log, and the download never started (#448).
 # The download waits for an unmetered network, retries with a growing delay (30 s up to 10 min) and gives up until the
 # next boot. persist.vendor.pc.ishfw.download=0 turns it off. The zip and the file inside it are checked against pinned
 # SHA-256 sums, and the stored file again at every start. Every step goes to logcat (logcat -s pc-ish-firmware).
-# When the kernel asked before the file was in place, the ISH is bound to its driver again, once per boot (marker in
-# /dev, a tmpfs), so a file the hub rejects cannot loop.
+# When the ISH runs no firmware once the file is in place (only the loader's client is on the ishtp bus), the ISH is
+# bound to its driver again, once per boot (marker in /dev, a tmpfs), so a file the hub rejects cannot loop.
 CACERTS=/system/etc/security/cacerts
 store=/metadata/pc-firmware/ish
 target=/vendor/firmware/intel
@@ -24,10 +26,10 @@ DRIVER=/sys/bus/pci/drivers/intel_ish_ipc
 TAG=pc-ish-firmware
 mode=${1:-apply}
 
-# file URL zip-sha256 file-sha256 (the file is the only one in the zip). The reporter's package on issue #448, kept
-# on our download server.
+# board file URL zip-sha256 file-sha256 (the file is the only one in the zip; board is /sys/class/dmi/id/board_name).
+# The reporter's package on issue #448, kept on our download server.
 TABLE='
-drallion_ish.bin https://download.capivapp.com.br/firmware/ish/drallion_ish.zip d25046dad26e6ff37aa7614c24c7a7639740326118c75703856dfafbf9cc607b 2a70cb304fd0abe6f217675858be17edffef2ca24b8912ea299b2eab0a66b98d
+Drallion drallion_ish.bin https://download.capivapp.com.br/firmware/ish/drallion_ish.zip d25046dad26e6ff37aa7614c24c7a7639740326118c75703856dfafbf9cc607b 2a70cb304fd0abe6f217675858be17edffef2ca24b8912ea299b2eab0a66b98d
 '
 
 note() { log -t "$TAG" "$*" 2> /dev/null; echo "$TAG: $*" > /dev/kmsg 2> /dev/null; }
@@ -42,8 +44,25 @@ is_unmetered() {
     dumpsys connectivity 2> /dev/null | grep "NetworkAgentInfo.*network{$net}" | grep -m1 NOT_METERED | grep -q VALIDATED
 }
 
-# Did the kernel ask for intel/$1 and not find it?
-is_asked_and_missing() { dmesg 2> /dev/null | grep -qF "Direct firmware load for intel/$1 failed"; }
+LOADER_CLIENT='{C804D06A-55BD-4EA7-ADED-1E31228C76DC}'
+ISHTP=/sys/bus/ishtp/devices
+
+# Is this the board $1, with an ISH on its driver?
+is_needed() {
+    [ "$(cat /sys/class/dmi/id/board_name 2> /dev/null)" = "$1" ] || return 1
+    for device in "$DRIVER"/0000:*; do [ -e "$device" ] && return 0; done
+    return 1
+}
+
+# Does the ISH run its firmware? Without it only the loader's client is on the ishtp bus; with it the firmware's own
+# clients (the ChromeOS EC's, the sensors') show up next to it.
+is_running() {
+    for client in "$ISHTP"/*; do
+        [ -e "$client" ] || continue
+        case "${client##*/}" in *"$LOADER_CLIENT"*) ;; *) return 0 ;; esac
+    done
+    return 1
+}
 
 # One try for $1 (URL $2, zip sum $3, file sum $4). 0 when the file is stored.
 fetch() {
@@ -81,7 +100,7 @@ install() {
     is_bound "$1" || mount -o bind,ro "$store/$1" "$target/$1" || { note "cannot bind $1"; return 1; }
     marker=/dev/pc-ish-firmware-done
     [ -e "$marker" ] && return 0
-    is_asked_and_missing "$1" || return 0
+    is_running && return 0
     : > "$marker"
     for device in "$DRIVER"/0000:*; do
         [ -e "$device" ] || continue
@@ -92,13 +111,13 @@ install() {
     done
 }
 
-while read -r name url zip_sha file_sha; do
+while read -r board name url zip_sha file_sha; do
     [ -n "$name" ] || continue
+    is_needed "$board" || continue
     is_valid "$store/$name" "$file_sha" || rm -f "$store/$name"
     if [ ! -f "$store/$name" ]; then
         [ "$mode" = download ] || continue
-        is_asked_and_missing "$name" || continue
-        for tool in curl sha256sum mktemp cut unzip dmesg; do
+        for tool in curl sha256sum mktemp cut unzip; do
             command -v "$tool" > /dev/null 2>&1 || { note "$tool is missing from this system"; exit 1; }
         done
         download "$name" "$url" "$zip_sha" "$file_sha" || exit 1
