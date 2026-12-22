@@ -513,6 +513,11 @@ PRODUCT_PACKAGES += \
     PcDisks \
     PcRemote
 
+# Games (packages/apps/PcGames): the game hub for the controller, with the Android and Linux games, and the
+# instant replay (off until switched on in the hub; needs the GPU's H.264 encoder).
+PRODUCT_PACKAGES += \
+    PcGames
+
 # LineageOS's Recorder (voice notes), from our fork (local_manifest.xml): it comes with LineageOS's phone
 # configuration (vendor/lineage/config/common_mobile_full.mk), which this product does not inherit.
 PRODUCT_PACKAGES += Recorder

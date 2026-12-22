@@ -84,6 +84,8 @@
   <project path="external/kernelsu" name="KernelSU" remote="pc" revision="lineage-24.0" />
   <!-- Linux apps: the Wayland compositor, one Android window per Linux window. -->
   <project path="packages/apps/PcWayland" name="android_packages_apps_PcWayland" remote="pc" revision="lineage-24.0" />
+  <!-- Games: the game hub and the instant replay. -->
+  <project path="packages/apps/PcGames" name="android_packages_apps_PcGames" remote="pc" revision="lineage-24.0" />
   <!-- Remote desktop: the RDP server behind Settings' switch, on FreeRDP's server library. -->
   <project path="packages/apps/PcRemote" name="android_packages_apps_PcRemote" remote="pc" revision="lineage-24.0" />
   <project path="external/freerdp" name="FreeRDP" remote="pc" revision="pc" />
