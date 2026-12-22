@@ -1392,12 +1392,15 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
     file named by the `firmware-name` property of the ISH in the ACPI tables, here `intel/drallion_ish.bin` (the log says
     `Direct firmware load for intel/drallion_ish.bin failed with error -2`); it is not in linux-firmware, whose
     `intel/ish/` holds other, newer platforms and ships as before. `rootdir/pc-ish-firmware.sh` has a table (file, URL,
-    sha256 of the package and of the file) and, once the system is up and the network is not metered, downloads the file the
-    kernel asked for and did not find (the package the reporter published on #448, checked against both sums), keeps it in
-    `/metadata/pc-firmware/ish`, and binds it over the empty placeholder `/vendor/firmware/intel/drallion_ish.bin`
-    (`ish/firmware/placeholder/`, `device.mk`; at post-fs on later boots). If the kernel asked before the file was there, the
-    ISH is bound to `intel_ish_ipc` again once per boot (marker in `/dev`), which is what the reporter did by hand.
-    Another board needs one line in the table and one placeholder. `persist.vendor.pc.ishfw.download=0` turns the download
+    sha256 of the package and of the file) and, once the system is up and the network is not metered, downloads the file of
+    the board (`/sys/class/dmi/id/board_name`, `Drallion`) when the PC has an ISH (the package the reporter published on
+    #448, checked against both sums), keeps it in `/metadata/pc-firmware/ish`, and binds it over the empty placeholder
+    `/vendor/firmware/intel/drallion_ish.bin` (`ish/firmware/placeholder/`, `device.mk`; at post-fs on later boots). The
+    kernel's "Direct firmware load" line was the test at first: by the time the system was up the audit messages had pushed
+    it out of the 256 KiB kernel log, and nothing was downloaded. If the ISH runs no firmware once the file is in place
+    (only the loader's ishtp client, `{C804D06A-...}`, is on the bus), it is bound to `intel_ish_ipc` again once per boot
+    (marker in `/dev`), which is what the reporter did by hand. Another board needs one line in the table and one
+    placeholder. `persist.vendor.pc.ishfw.download=0` turns the download
     off; log: `logcat -s pc-ish-firmware`.
   - *Sensors.* `cros_ec_ishtp` and the ChromeOS EC's IIO drivers (`cros-ec-accel` with the labels `accel-display` and
     `accel-base`, `cros-ec-gyro`, `cros-ec-mag`, `cros-ec-lid-angle`) make the devices, and the sensors HAL
@@ -1408,7 +1411,10 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
     and 0 turns it off, so the HAL writes the listeners' rate on activation and 0 when the last one goes (accelerometer,
     gyroscope and magnetometer); and the hub is announced by the ISH client of the EC (`/sys/bus/ishtp/devices/{7B7154D0-...}`)
     or by `cros-ec-accel`, `cros-ec-gyro` and `cros-ec-mag` platform devices, so the HAL waits for the IIO devices as it
-    does for HID hubs (SensorService reads the list once, at boot). The display's accelerometer is listed first and turns
+    does for HID hubs (SensorService reads the list once, at boot). At post-fs the ISH is only starting to boot its
+    firmware, so neither is there yet when the HAL starts: with a non-empty `/vendor/firmware/intel/*_ish.bin` in place the
+    HAL waits up to 20 s for the EC's client before it counts the IIO devices. Restarting the HAL later does not help, since
+    SensorService keeps the list it read at boot. The display's accelerometer is listed first and turns
     the screen; the EC's standard frame of the lid sensor is Android's, so no mount matrix is needed. The base's
     accelerometer, gyroscope and magnetometer sit in the keyboard, so their axes are the base's, not the screen's.
   - *Keyboard backlight.* It is not on the ISH's EC but on the Wilco EC of the main board (ACPI `GOOG000C`): `CONFIG_WILCO_EC`

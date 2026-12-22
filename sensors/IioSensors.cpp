@@ -514,6 +514,24 @@ bool isHidSensorHubUp() {
     return hasFile(std::string(kIshtpDevices) + "/" + kCrosEcIshtpClient);
 }
 
+// The ISH firmware of a ChromeOS laptop is not on the PC at first: pc-ish-firmware.sh downloads it and, on the
+// next starts, binds it over its empty placeholder in /vendor/firmware/intel and binds the ISH to its driver again
+// at post-fs (#448). The hub then boots its firmware and the EC's sensors come a few seconds later, after this HAL
+// started, and the framework only reads the sensor list once: wait for them when such a file is in place.
+constexpr const char* kIshFirmwareDir = "/vendor/firmware/intel";
+
+bool hasIshFirmware() {
+    std::error_code error;
+    for (const auto& entry : std::filesystem::directory_iterator(kIshFirmwareDir, error)) {
+        const std::string name = entry.path().filename().string();
+        if (name.size() > 8 && name.compare(name.size() - 8, 8, "_ish.bin") == 0 &&
+            entry.file_size(error) > 0 && !error) {
+            return true;
+        }
+    }
+    return false;
+}
+
 size_t countIioDevices() {
     size_t count = 0;
     std::error_code error;
@@ -529,19 +547,25 @@ size_t countIioDevices() {
 void waitForIioDevices() {
     constexpr auto kStep = std::chrono::milliseconds(250);
     constexpr auto kTimeout = std::chrono::seconds(10);
+    // A hub whose firmware was just given to it boots it first (the ISH of a ChromeOS laptop).
+    constexpr auto kIshTimeout = std::chrono::seconds(20);
     constexpr int kStableSteps = 6;
-    if (!isHidSensorHubUp()) return;
-    auto deadline = std::chrono::steady_clock::now() + kTimeout;
+    const bool isIshStarting = !isHidSensorHubUp() && hasIshFirmware();
+    if (!isHidSensorHubUp() && !isIshStarting) return;
+    auto deadline = std::chrono::steady_clock::now() + (isIshStarting ? kIshTimeout : kTimeout);
     size_t last = 0;
     int stable = 0;
     while (std::chrono::steady_clock::now() < deadline) {
         size_t count = countIioDevices();
-        stable = (count > 0 && count == last) ? stable + 1 : 0;
+        // While the ISH boots, other IIO devices of the PC can already be there and stay the same.
+        const bool isHubUp = !isIshStarting || isHidSensorHubUp();
+        stable = (isHubUp && count > 0 && count == last) ? stable + 1 : 0;
         if (stable >= kStableSteps) return;
         last = count;
         std::this_thread::sleep_for(kStep);
     }
-    ALOGW("IIO devices still changing after %lld s", static_cast<long long>(kTimeout.count()));
+    ALOGW("IIO devices still changing after %lld s",
+          static_cast<long long>((isIshStarting ? kIshTimeout : kTimeout).count()));
 }
 
 using NextHandle = std::function<int32_t()>;
