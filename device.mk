@@ -2,6 +2,10 @@
 PRODUCT_CHARACTERISTICS := desktop
 PRODUCT_USE_DYNAMIC_PARTITION_SIZE := true
 
+PRODUCT_SYSTEM_PROPERTIES += \
+    ro.argon.edition=Galveston \
+    ro.lineage.display.version=ArgonOS-Galveston
+
 # Soong analysis reads every Android.bp in the tree; skipping other platforms' trees keeps it within
 # a 32 GB machine. Nothing a PC build needs lives here.
 PRODUCT_SOURCE_ROOT_DIRS += \
