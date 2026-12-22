@@ -1546,7 +1546,11 @@ from the RTC until it syncs, as does the next boot (its clock comes from the RTC
   sensor helper and properties (the IPU3 IPA refuses a sensor without a helper) and lets a sensor without test
   patterns turn them off. It takes `uncalibrated.yaml`. The IPU3 IPA subtracted a black level of 64 on every sensor,
   which tinted the GC5024's picture green (#483, #466): `camera/libcamera/patches/0012` makes it use the sensor
-  helper's black level (0 for the GC5024, 16 for the OV5693) and keep 64 for a sensor without one.
+  helper's black level (0 for the GC5024, 16 for the OV5693) and keep 64 for a sensor without one. The Surface Pro 6's
+  rear OV8865, which has none, still came out green (#466); `camera/libcamera/patches/0013` logs, at info level and
+  every 60 frames, the white balance's counted zones, their means and its gains, and the black level once per stream
+  (tags `IPU3Awb` and `IPU3Blc` in the camera provider's log), to tell a white balance that never converges from a
+  black level that takes too much.
 - **FaceTime HD camera (MacBooks)**: the Broadcom 1570 PCIe camera (`14e4:1570`) of 2012 to 2017 MacBooks has no USB
   or UVC side, so it needs [patjak's `facetimehd`](https://github.com/patjak/facetimehd) (GPL-2.0, our fork [mateusseiboth/facetimehd](https://github.com/mateusseiboth/facetimehd)), built out of tree
   by `kernel/build_facetimehd.sh` (the commit is pinned in the script; it compiles unchanged against 7.2) and
