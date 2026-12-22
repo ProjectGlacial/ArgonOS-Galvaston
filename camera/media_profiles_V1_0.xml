@@ -6,14 +6,21 @@
      number of its /dev/videoN node (external_camera_config.xml has no CameraIdOffset), and a UVC webcam
      usually takes two nodes (capture and metadata): 100 to 107 cover four webcams. Without this file
      a camera app finds no recording profile and its video mode fails (#15).
-     Only 640x480, which nearly every webcam offers: CameraX (Aperture's) hands a listed profile over
-     without checking the camera has that size, and builds the other qualities (720p, 1080p) itself from
-     the sizes the camera does list. A 1080p profile here would be offered on a webcam without 1080p.
+     Two profiles: 480p at 640x480, which nearly every webcam offers, and 720p at 1280x720, which most laptop
+     webcams do. CameraX (Aperture's, Google's desktop Camera) hands a listed profile over without checking the
+     camera has that size; it makes qualities from the sizes the camera lists only when none is listed, or when the
+     app asks for the codec's capabilities. A webcam with only 16:9 sizes (a Dell Latitude 3380's: 848x480, 960x540, 1280x720,
+     #502) had no profile in its shape: Google's desktop Camera, which wants a photo size with the shape of a video
+     quality, found none and closed. A 1080p profile here would be offered on a webcam without 1080p.
      H.264 and AAC are the software encoders every PC has. -->
 <MediaSettings>
     <CamcorderProfiles cameraId="100">
         <EncoderProfile quality="480p" fileFormat="mp4" duration="60">
             <Video codec="h264" bitRate="2500000" width="640" height="480" frameRate="30" />
+            <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
+        </EncoderProfile>
+        <EncoderProfile quality="720p" fileFormat="mp4" duration="60">
+            <Video codec="h264" bitRate="5000000" width="1280" height="720" frameRate="30" />
             <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
         </EncoderProfile>
         <ImageEncoding quality="95" />
@@ -27,6 +34,10 @@
             <Video codec="h264" bitRate="2500000" width="640" height="480" frameRate="30" />
             <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
         </EncoderProfile>
+        <EncoderProfile quality="720p" fileFormat="mp4" duration="60">
+            <Video codec="h264" bitRate="5000000" width="1280" height="720" frameRate="30" />
+            <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
+        </EncoderProfile>
         <ImageEncoding quality="95" />
         <ImageEncoding quality="80" />
         <ImageEncoding quality="70" />
@@ -36,6 +47,10 @@
     <CamcorderProfiles cameraId="102">
         <EncoderProfile quality="480p" fileFormat="mp4" duration="60">
             <Video codec="h264" bitRate="2500000" width="640" height="480" frameRate="30" />
+            <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
+        </EncoderProfile>
+        <EncoderProfile quality="720p" fileFormat="mp4" duration="60">
+            <Video codec="h264" bitRate="5000000" width="1280" height="720" frameRate="30" />
             <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
         </EncoderProfile>
         <ImageEncoding quality="95" />
@@ -49,6 +64,10 @@
             <Video codec="h264" bitRate="2500000" width="640" height="480" frameRate="30" />
             <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
         </EncoderProfile>
+        <EncoderProfile quality="720p" fileFormat="mp4" duration="60">
+            <Video codec="h264" bitRate="5000000" width="1280" height="720" frameRate="30" />
+            <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
+        </EncoderProfile>
         <ImageEncoding quality="95" />
         <ImageEncoding quality="80" />
         <ImageEncoding quality="70" />
@@ -58,6 +77,10 @@
     <CamcorderProfiles cameraId="104">
         <EncoderProfile quality="480p" fileFormat="mp4" duration="60">
             <Video codec="h264" bitRate="2500000" width="640" height="480" frameRate="30" />
+            <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
+        </EncoderProfile>
+        <EncoderProfile quality="720p" fileFormat="mp4" duration="60">
+            <Video codec="h264" bitRate="5000000" width="1280" height="720" frameRate="30" />
             <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
         </EncoderProfile>
         <ImageEncoding quality="95" />
@@ -71,6 +94,10 @@
             <Video codec="h264" bitRate="2500000" width="640" height="480" frameRate="30" />
             <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
         </EncoderProfile>
+        <EncoderProfile quality="720p" fileFormat="mp4" duration="60">
+            <Video codec="h264" bitRate="5000000" width="1280" height="720" frameRate="30" />
+            <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
+        </EncoderProfile>
         <ImageEncoding quality="95" />
         <ImageEncoding quality="80" />
         <ImageEncoding quality="70" />
@@ -82,6 +109,10 @@
             <Video codec="h264" bitRate="2500000" width="640" height="480" frameRate="30" />
             <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
         </EncoderProfile>
+        <EncoderProfile quality="720p" fileFormat="mp4" duration="60">
+            <Video codec="h264" bitRate="5000000" width="1280" height="720" frameRate="30" />
+            <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
+        </EncoderProfile>
         <ImageEncoding quality="95" />
         <ImageEncoding quality="80" />
         <ImageEncoding quality="70" />
@@ -91,6 +122,10 @@
     <CamcorderProfiles cameraId="107">
         <EncoderProfile quality="480p" fileFormat="mp4" duration="60">
             <Video codec="h264" bitRate="2500000" width="640" height="480" frameRate="30" />
+            <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
+        </EncoderProfile>
+        <EncoderProfile quality="720p" fileFormat="mp4" duration="60">
+            <Video codec="h264" bitRate="5000000" width="1280" height="720" frameRate="30" />
             <Audio codec="aac" bitRate="128000" sampleRate="48000" channels="2" />
         </EncoderProfile>
         <ImageEncoding quality="95" />

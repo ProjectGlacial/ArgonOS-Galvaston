@@ -2092,6 +2092,10 @@ Notes:
 - USB webcams: on a PC with a Radeon (model not given), the preview and photos work on 20261130-0804 with `/dev/video*`
   opened by hand; 20261130-1450 opens it. Recording video in the camera app does not work: the image has no media
   profiles ([#15](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/15)).
+  `camera/media_profiles_V1_0.xml` gives the USB webcams (cameras 100 to 107) a 480p profile at 640x480 and a 720p one
+  at 1280x720. With 480p alone, a webcam with only 16:9 sizes (Dell Latitude 3380: 848x480, 960x540, 1280x720,
+  [#502](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/502)) had no profile in its shape, and
+  Google's desktop Camera (Google apps edition), which wants a photo size with the shape of a video quality, closed.
 
 To add or correct a device, open an issue with the model, the ISO and the logs (see
 [Logs and panics](#logs-and-panics)).
