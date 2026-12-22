@@ -1843,7 +1843,7 @@ device yet (it may only be in the next ISO) | ❌ does not work | n/a the PC has
 | Lenovo Legion Go 2 | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | · | ✅ | · | · | · | · | · | [#236](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/236) |
 | Lenovo Legion R7000PA 2021 (Ryzen 7 5800H, Radeon RX 6600M) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | · | · | · | [#398](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/398) |
 | Lenovo ThinkPad T470s (i5 6th gen, 8 GB) | ✅ | ✅ | · | · | · | · | · | · | · | · | · | ✅ | · | · | [#478](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/478), [#489](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/489), [#500](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/500) |
-| Lenovo ThinkPad X380 Yoga (20LJS33500, i5-8350U, UHD 620, Wacom pen) | ✅ | ✅ | · | · | · | · | · | · | · | · | 🔧 | · | · | · | [#479](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/479) |
+| Lenovo ThinkPad X380 Yoga (20LJS33500, i5-8350U, UHD 620, Wacom pen) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ | ⚠️ | ✅ | · | [#479](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/479) |
 | Lenovo ThinkPad T540p (Core i5) | ✅ | ✅ | · | · | · | · | · | · | · | · | · | · | · | · | [#495](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/495) |
 | Lenovo IdeaPad V15 (i5-1235U) | ✅ | · | · | · | ⚠️ | · | · | · | · | · | · | · | · | · | [#464](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/464) |
 | Lenovo E41-25 (AMD) | ❌ | · | · | · | · | · | · | · | · | · | · | · | · | · | [#435](https://github.com/mateusseiboth/android_device_pc_x86_64/issues/435) |
